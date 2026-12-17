@@ -67,6 +67,15 @@ impl Navigation {
     fn is_preview(self) -> bool {
         matches!(self, Navigation::Preview)
     }
+
+    /// A video composition — the Video preview or an offline export — rather
+    /// than the live docked Analyzer.
+    fn is_video(self) -> bool {
+        match self {
+            Navigation::None | Navigation::Preview => true,
+            Navigation::Docked | Navigation::Folded(_) => false,
+        }
+    }
 }
 
 /// The compact frequency spelling drawn along the pane's pitch axis.
@@ -617,10 +626,15 @@ pub(crate) fn spectral_pane(
     // middle of the digits cuts the number it is supposed to be named by — and
     // always on the same side of them, the one the analyzer's peaks reach (see
     // `level_label_into`).
+    // Hide only the dB numbers — keeping their grid lines — in the Video
+    // preview and exported videos when requested; the docked Analyzer always
+    // shows them.
+    let show_db_numbers =
+        show_spectrum && !(navigation.is_video() && state.appearance.render.hide_db_numbers);
     let level_edge = axes.dir_pitch();
     let level_depth = axes.dir_depth();
     let into = level_label_into(joined);
-    for level in levels.iter().filter(|level| show_spectrum && level.numbered) {
+    for level in levels.iter().filter(|level| show_db_numbers && level.numbered) {
         let label = level_label(level.db);
         let (pos, align) = axes.text_anchor(1.0, level_d(level.level), -LABEL_INSET_PT, into);
         // Two corrections, on the two axes the anchor offsets along: the inset a

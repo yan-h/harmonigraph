@@ -352,7 +352,9 @@ so a notice never moves a control being dragged.
 **Tuning sources** appears only when connected tuning sources are available.
 Host map-offset parameters explicitly name whole generator steps rather than tuning intervals.
 
-Video keeps **Finish recording** and **Stop at bar** with Record take.
+Video keeps **Finish recording**, **Stop at bar**, **Clear display history** and **Clear on record** with Record take.
+**Clear on record** automatically clears the live display history when arming Record take so the editor starts from the same empty picture an export draws;
+exports always start empty either way.
 Finishing a take starts rendering;
 **Queue last take** in **Exports** renders the last take again with the selected look and the current video settings.
 The **Appearance** row picks that look: **Recorded** (each take's own) or **Current**.
@@ -364,6 +366,10 @@ A take recorded without a look is refused, with the reason in the export list.
 see [Archive copy](offline-rendering.md#archive-copy).
 **Frame notes** pans and zooms the lattice onto the notes held or fading and up to 384 distinct pitches played since Clear display history or Clear label history, each at its node nearest the camera, and sizes the lattice's share of the frame to fit them,
 so play the piece through first.
+**Auto-frame on export**, beside it, runs that fit automatically when exporting over every shown note played in the take under each moment's recorded tuning, overriding recorded camera pan and zoom while keeping yaw, pitch and projection;
+the preview continues to show your dialled framing.
+**Hide dB numbers**, under Render, hides the Analyzer's dB level numbers in the Video preview and exported videos while keeping the dB grid lines;
+the docked Analyzer always shows them.
 Shift-drag either picture to an edge of the preview to arrange the pictures.
 Drag either picture without Shift to navigate,
 and scroll or pinch to zoom.

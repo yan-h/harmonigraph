@@ -28,6 +28,10 @@ use harmonigraph_ui::PictureState;
 pub struct ReplayParams {
     values: [Cell<f32>; ParamKey::ALL.len()],
     present: [Cell<bool>; ParamKey::ALL.len()],
+    /// When Auto-frame on export fitted the lattice camera, hold out recorded
+    /// pan and zoom (`CameraDistance`, `CameraPanX`, `CameraPanY`) so `sync_camera`
+    /// keeps the fitted framing while yaw and pitch still follow the take.
+    hold_framing: bool,
 }
 
 impl Default for ReplayParams {
@@ -35,6 +39,7 @@ impl Default for ReplayParams {
         ReplayParams {
             values: std::array::from_fn(|i| Cell::new(ParamKey::ALL[i].default_value())),
             present: std::array::from_fn(|_| Cell::new(false)),
+            hold_framing: false,
         }
     }
 }
@@ -43,10 +48,21 @@ impl ReplayParams {
     fn index(key: ParamKey) -> usize {
         ParamKey::ALL.iter().position(|k| *k == key).expect("ParamKey::ALL is exhaustive")
     }
+
+    /// Hold out recorded camera pan and zoom so an auto-framed export keeps its
+    /// fitted camera distance and target while yaw and pitch still follow the take.
+    pub fn hold_framing(&mut self) {
+        self.hold_framing = true;
+    }
 }
 
 impl ParamBackend for ReplayParams {
     fn camera_value(&self, key: ParamKey) -> Option<f32> {
+        if self.hold_framing
+            && matches!(key, ParamKey::CameraDistance | ParamKey::CameraPanX | ParamKey::CameraPanY)
+        {
+            return None;
+        }
         self.present[Self::index(key)].get().then(|| self.get(key))
     }
 
@@ -670,5 +686,33 @@ mod tests {
         for key in ParamKey::ALL {
             assert_eq!(params.get(key), key.default_value());
         }
+    }
+
+    /// Holding framing suppresses recorded distance and pan channels while
+    /// keeping recorded yaw and pitch live for `sync_camera`.
+    #[test]
+    fn holding_framing_keeps_fitted_pan_and_zoom_over_recorded_camera_params() {
+        let mut params = ReplayParams::default();
+        params.set(ParamKey::CameraYaw, 0.9);
+        params.set(ParamKey::CameraPitch, -0.2);
+        params.set(ParamKey::CameraDistance, 25.0);
+        params.set(ParamKey::CameraPanX, 8.0);
+        params.set(ParamKey::CameraPanY, -5.0);
+        params.hold_framing();
+
+        let mut look = harmonigraph_ui::AppearanceDocument::default();
+        look.frame_lattice(&[
+            harmonigraph_core::LatticePos::new(-1, 2, 0),
+            harmonigraph_core::LatticePos::new(1, 4, 0),
+        ])
+        .expect("two nodes frame");
+        let [_, _, fitted_distance, fitted_fives, fitted_threes] = look.camera_movement();
+        look.sync_camera(&params);
+        let [yaw, pitch, distance, fives, threes] = look.camera_movement();
+        assert!((yaw - 0.9).abs() < 1e-6, "{yaw}");
+        assert!((pitch - -0.2).abs() < 1e-6, "{pitch}");
+        assert!((distance - fitted_distance).abs() < 1e-6, "{distance}");
+        assert!((fives - fitted_fives).abs() < 1e-6, "{fives}");
+        assert!((threes - fitted_threes).abs() < 1e-6, "{threes}");
     }
 }

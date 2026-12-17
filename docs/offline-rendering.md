@@ -210,6 +210,9 @@ and draws the whole video at the range the pitches it lit and the notes the vide
 while the preview keeps the range as dialled.
 A render run by hand prints the range it drew, and the dialled one, before the progress line;
 the Video pane's export row keeps only warnings, and the video's frequency markings show the range.
+Under **Auto-frame on export**, beside **Frame notes** in Frame, the renderer similarly scans every shown note in the take under each moment's recorded tuning before the first frame, fits the lattice camera pan, zoom and frame split to them, and holds that pan and zoom in place of recorded pan/zoom automation while keeping yaw, pitch and projection;
+the preview keeps the framing as dialled.
+Under **Hide dB numbers**, in Render, both the Video preview and exported videos omit the Analyzer's dB level numbers while keeping the dB grid lines.
 The display can skip ahead between updates during a fast bounce;
 it does not need to draw every video frame to preserve those proportions.
 
@@ -416,7 +419,7 @@ envelopes start where they actually started), per-note tuning and MPE bends, the
 **Camera movement is captured through its five host parameters** (yaw, pitch, distance and the two pan axes).
 Dragging or navigating the lattice, and choosing a camera preset, writes those parameters, so a take records the move like any other automation and the export replays it.
 Every take records the camera at its start.
-Recorded camera movement also overrides replacement camera movement during replay;
+Recorded camera movement also overrides replacement camera movement during replay, unless **Auto-frame on export** is on, which replaces recorded camera pan and zoom with the whole-take fit while keeping yaw, pitch and projection;
 camera projection remains part of the selected appearance.
 
 **Not captured:** anything else you click mid-piece.

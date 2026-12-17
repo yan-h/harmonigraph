@@ -6,10 +6,21 @@
 //! what counts as heard.
 
 use glam::Vec2;
-use harmonigraph_core::{LatticePos, NoteTracker, Tuning};
+use harmonigraph_core::{LatticePos, NoteTracker, PitchClass, Tuning};
 use harmonigraph_scene::framing;
 
 use crate::{AppearanceDocument, RenderFrame};
+
+/// The nodes lit by `classes` under `tuning`, each the copy nearest where
+/// `appearance`'s camera stands within its naming reach.
+pub fn lit_positions(
+    classes: &[PitchClass],
+    tuning: &Tuning,
+    appearance: &AppearanceDocument,
+) -> Vec<LatticePos> {
+    let [_, _, _, fives, threes] = appearance.camera_movement();
+    framing::lit_positions(classes, tuning, &appearance.view, Vec2::new(fives, threes))
+}
 
 /// The nodes lit by the voices held or fading and by the tracker's
 /// remembered pitches, which either Clear display history or Clear label
@@ -31,8 +42,7 @@ pub fn drawn_positions(
         .map(|visit| visit.pitch_class)
         .chain(tracker.voices().map(|voice| voice.pitch_class))
         .collect();
-    let [_, _, _, fives, threes] = appearance.camera_movement();
-    framing::lit_positions(&classes, tuning, &appearance.view, Vec2::new(fives, threes))
+    lit_positions(&classes, tuning, appearance)
 }
 
 impl AppearanceDocument {
@@ -50,6 +60,14 @@ impl AppearanceDocument {
     pub fn frame_lattice(&mut self, positions: &[LatticePos]) -> Option<bool> {
         let frame = self.render.frame;
         let aspect = frame.aspect_w.max(1) as f32 / frame.aspect_h.max(1) as f32;
+        self.frame_lattice_at(positions, aspect)
+    }
+
+    /// [`frame_lattice`](Self::frame_lattice) against an explicit output
+    /// `aspect` (`width / height`), for an offline export whose `--size` may
+    /// recompose to a different aspect than `render.frame` names.
+    pub fn frame_lattice_at(&mut self, positions: &[LatticePos], aspect: f32) -> Option<bool> {
+        let frame = self.render.frame;
         let across = frame.lattice.sizes_by_height();
         let pane = |split: f32| if across { aspect / split } else { aspect * split };
         // The content's shape is the camera's to say, and it does not depend

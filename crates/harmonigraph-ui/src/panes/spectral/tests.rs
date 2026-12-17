@@ -4201,3 +4201,86 @@ fn the_rows_node_placement_follows_the_tuning_the_reach_and_the_analysis() {
     state.runtime.tape.shown_harmony = with_g;
     assert_eq!(harmony_frame(&ctx, &mut state, vec![]).len(), 3);
 }
+
+/// `RenderConfig::hide_db_numbers` hides the dB level numbers in the Video
+/// preview and offline exports while keeping every dB grid line and frequency
+/// label, and leaves the docked live Analyzer (open or folded) unchanged.
+#[test]
+fn hide_db_numbers_drops_only_level_labels_in_video_views() {
+    let rect = reference_pane();
+    let cfg = SpectrumConfig { orientation: SpectralOrientation::Left, ..pinned() };
+    let axes = Axes::new(rect, &cfg);
+    let split = spectrum_share(&cfg);
+    let budget = plot_budget(split, axes.depth_len());
+    let expected_levels = level_grid(&cfg, budget * axes.depth_len(), pane_label_room(rect, &cfg));
+    let expected_db: Vec<String> =
+        expected_levels.iter().filter(|l| l.numbered).map(|l| level_label(l.db)).collect();
+    assert!(!expected_db.is_empty(), "fixture must draw at least one numbered dB level");
+    let expected_freq: Vec<String> = frequency_grid(&PitchScale::of(&cfg), axes.pitch_len())
+        .into_iter()
+        .filter(|r| r.numbered)
+        .map(|r| frequency_label(r.hz))
+        .collect();
+    assert!(!expected_freq.is_empty(), "fixture must draw frequency labels");
+
+    let draw = |navigation: Navigation, hide_db_numbers: bool| {
+        let _ = crate::text::take_flushed_pieces();
+        let mut state = fresh();
+        state.appearance.spectrum = cfg;
+        state.appearance.render.hide_db_numbers = hide_db_numbers;
+        let shown = state.shown();
+        let out = painted_into(egui::vec2(2000.0, 2000.0), rect, |ui| {
+            spectral_pane(
+                ui,
+                &mut state,
+                0.05,
+                0,
+                1.0,
+                navigation,
+                shown,
+                crate::panes::lattice::NO_SOLO,
+            )
+        });
+        let level_lines = out
+            .shapes
+            .iter()
+            .filter(|s| {
+                let egui::Shape::LineSegment { points, stroke } = &s.shape else { return false };
+                is_ruling(stroke.color) && !rules_a_frequency(&axes, *points)
+            })
+            .count();
+        let labels: Vec<String> =
+            crate::text::take_flushed_pieces().into_iter().map(|p| p.text).collect();
+        (level_lines, labels)
+    };
+
+    let folded = Navigation::Folded(RegionView { split, shown: [true, true] });
+    for (navigation, hides) in [
+        (Navigation::Docked, false),
+        (folded, false),
+        (Navigation::Preview, true),
+        (Navigation::None, true),
+    ] {
+        let (shown_lines, shown_labels) = draw(navigation, false);
+        assert_eq!(shown_lines, expected_levels.len(), "{navigation:?} shown level lines");
+        for db in &expected_db {
+            assert!(shown_labels.contains(db), "{navigation:?} missing dB label {db}");
+        }
+
+        let (hidden_lines, hidden_labels) = draw(navigation, true);
+        assert_eq!(
+            hidden_lines, shown_lines,
+            "{navigation:?}: hiding dB numbers must keep every dB grid line",
+        );
+        for freq in &expected_freq {
+            assert!(hidden_labels.contains(freq), "{navigation:?} lost frequency label {freq}");
+        }
+        for db in &expected_db {
+            assert_eq!(
+                hidden_labels.contains(db),
+                !hides,
+                "{navigation:?} hide_db_numbers=true for dB label {db}: {hidden_labels:?}",
+            );
+        }
+    }
+}

@@ -105,3 +105,9 @@ Yan took the recommendations made after the audit was checked against the code (
 ## 2026-11-27 (take warnings, PR #1997)
 
 - An export of a take names each fact on its own line: a failed recording says the recording failed, a gap names its range, and a take with both shows both. Yan, 2026-11-27, taking the recommendation. PR #1997
+
+## 2026-12-17 (dB numbers, auto-frame on export, clear on record)
+
+- **Hide dB numbers** in Video → Render (`RenderConfig::hide_db_numbers`, off fresh, composition choice) hides the Analyzer's dB level numbers while keeping its dB grid lines, in both the Video preview and exported videos; the docked live Analyzer always shows them. Yan, 2026-12-17.
+- **Auto-frame on export** beside manual **Frame notes** in Video → Frame (`RenderConfig::frame_notes`, off fresh, composition choice) fits camera pan, zoom and the lattice/analyzer split over every shown note in the take under each moment's recorded tuning, overriding recorded camera pan and zoom while keeping yaw, pitch and projection; the Video preview keeps showing the dialled framing. Yan, 2026-12-17.
+- **Clear on record** beside **Clear display history** in Video → Record (`EditorPrefs::clear_on_record`, off fresh, editor-only) automatically clears live display history when arming Record take so the live editor starts from the same empty picture an export already draws; exports themselves remain unaffected. Yan, 2026-12-17.

@@ -417,10 +417,9 @@ fn export(args: Args) -> Result<(), String> {
     for warning in warnings {
         eprintln!("{warning}");
     }
-    let render_config = &appearance.render;
-    let frame = render_config.frame;
+    let frame = appearance.render.frame;
     let layout = Layout::split(frame.lattice, frame.split);
-    let size = output_size(args.size, render_config);
+    let size = output_size(args.size, &appearance.render);
     // An explicit --size at a different aspect renders a DIFFERENT picture
     // from the one the take was framed in — nothing letterboxes or crops to
     // reconcile them, the layout simply recomposes at the pixels it is given.
@@ -474,7 +473,7 @@ fn export(args: Args) -> Result<(), String> {
     let end = end_of_render(
         args.end,
         events_end,
-        args.tail.unwrap_or(render_config.tail),
+        args.tail.unwrap_or(appearance.render.tail),
         audio.as_ref().map(|a| audio_start + a.seconds()),
     );
     let scale = args.scale.unwrap_or_else(|| default_scale(size));
@@ -488,7 +487,7 @@ fn export(args: Args) -> Result<(), String> {
         (None, only) => only,
     };
     let start = start_of_render(args.start, capture_start, lead);
-    let settings =
+    let mut settings =
         Settings { layout, size, pixels_per_point: scale, fps: args.fps, start, end, audio_start };
     if settings.frame_count() == 0 {
         return Err(format!(
@@ -496,7 +495,7 @@ fn export(args: Args) -> Result<(), String> {
         ));
     }
 
-    // Here rather than in `render` because it reads the take.
+    // Here rather than in `render` because they read the take.
     fit::apply(
         appearance.render.pitch_range,
         &take,
@@ -504,6 +503,11 @@ fn export(args: Args) -> Result<(), String> {
         &settings,
         &mut appearance.spectrum,
     )?;
+    let framed = fit::apply_lattice(&take, &settings, &mut appearance);
+    if framed {
+        settings.layout =
+            Layout::split(appearance.render.frame.lattice, appearance.render.frame.split);
+    }
 
     let out = args.out.unwrap_or_else(|| {
         std::path::Path::new(&take_path).with_extension("mp4").display().to_string()
@@ -518,7 +522,7 @@ fn export(args: Args) -> Result<(), String> {
             fps: args.fps,
             audio: audio_path.as_deref(),
             frames: total,
-            encoder: args.encoder.unwrap_or(render_config.encoder),
+            encoder: args.encoder.unwrap_or(appearance.render.encoder),
             crf: args.crf,
             ffmpeg: args.ffmpeg.as_deref(),
             audio_offset,
@@ -526,7 +530,7 @@ fn export(args: Args) -> Result<(), String> {
     )?;
     // Only a video has an archive copy: a PNG sequence or raw stream is
     // already the material one would be made from.
-    let archive = (render_config.archive && matches!(sink, Sink::Video { .. }))
+    let archive = (appearance.render.archive && matches!(sink, Sink::Video { .. }))
         .then(|| harmonigraph_take::render::archive_path(&out));
     // One bar over both encodes: the archive pass is as long again in frames,
     // and a bar that sat full through it would read as a hang.
@@ -559,6 +563,9 @@ fn export(args: Args) -> Result<(), String> {
         }
     };
     let mut replay = Replay::new(take);
+    if framed {
+        replay.params.hold_framing();
+    }
     let mut pushed = 0u64;
     let rendered = render::render(&mut replay, audio.as_mut(), &settings, appearance, |frame| {
         let next = sink.push(frame)?;
@@ -997,5 +1004,103 @@ mod tests {
         assert_eq!(warnings.len(), 2, "{warnings:?}");
         assert!(warnings[0].contains("the recording failed"), "{}", warnings[0]);
         assert!(warnings[1].contains("6..=8"), "{}", warnings[1]);
+    }
+
+    /// Both new export options reach the rendered pixels through `export()`:
+    /// `frame_notes` moves the exported camera/split over recorded pan/zoom
+    /// params, and `hide_db_numbers` omits the dB labels from the rendered frame.
+    #[test]
+    fn auto_frame_and_hide_db_numbers_reach_exported_frames() {
+        use harmonigraph_take::{
+            CanonicalRecord, Header, NoteKind, NoteRecord, ParamRecord, Record, RunRecord,
+        };
+        use harmonigraph_ui::params::ParamKey;
+
+        let directory =
+            std::env::temp_dir().join(format!("video-export-options-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let take_path = directory.join("piece.take");
+        let mut base = harmonigraph_ui::AppearanceDocument::default();
+        base.render.short_edge = 180;
+        base.render.frame.aspect_w = 16;
+        base.render.frame.aspect_h = 9;
+        base.render.frame.split = 0.5;
+        base.spectrum.roll_fraction = 0.5;
+
+        let lines = [
+            Record::Header(Header { appearance: Some(base.serialize()), ..Default::default() }),
+            Record::Run(RunRecord::default()),
+            Record::Param(ParamRecord {
+                t: 0.0,
+                id: ParamKey::CameraDistance.id().into(),
+                value: 24.0,
+            }),
+            Record::Param(ParamRecord { t: 0.0, id: ParamKey::CameraPanX.id().into(), value: 8.0 }),
+            Record::Param(ParamRecord { t: 0.0, id: ParamKey::CameraPanY.id().into(), value: 6.0 }),
+            Record::Canonical(CanonicalRecord::Delta(
+                NoteRecord {
+                    t: 0.0,
+                    note: 60,
+                    kind: NoteKind::On { velocity: 0.8 },
+                    ..Default::default()
+                }
+                .into(),
+            )),
+            Record::Canonical(CanonicalRecord::Delta(
+                NoteRecord {
+                    t: 0.0,
+                    note: 67,
+                    kind: NoteKind::On { velocity: 0.8 },
+                    ..Default::default()
+                }
+                .into(),
+            )),
+        ];
+        let encoded =
+            lines.iter().map(|r| ron::to_string(r).unwrap()).collect::<Vec<_>>().join("\n");
+        std::fs::write(&take_path, encoded).unwrap();
+
+        let render_with = |name: &str, appearance: &harmonigraph_ui::AppearanceDocument| {
+            let look = directory.join(format!("{name}.ron"));
+            std::fs::write(&look, appearance.serialize()).unwrap();
+            let out = directory.join(format!("{name}.png"));
+            let args = parse_args_from([
+                take_path.display().to_string(),
+                "--appearance".into(),
+                look.display().to_string(),
+                "--out".into(),
+                out.display().to_string(),
+                "--start".into(),
+                "0".into(),
+                "--end".into(),
+                "0.1".into(),
+                "--fps".into(),
+                "10".into(),
+            ])
+            .unwrap()
+            .unwrap();
+            match export(args) {
+                Ok(()) => Some(
+                    image::open(directory.join(format!("{name}-00000.png"))).unwrap().into_rgba8(),
+                ),
+                Err(err) if err.contains("no usable GPU adapter") => None,
+                Err(err) => panic!("{err}"),
+            }
+        };
+
+        let Some(baseline) = render_with("baseline", &base) else {
+            std::fs::remove_dir_all(directory).unwrap();
+            return;
+        };
+        let mut framed_look = base.clone();
+        framed_look.render.frame_notes = true;
+        let framed = render_with("framed", &framed_look).unwrap();
+        assert_ne!(framed, baseline, "frame_notes must change the exported framing");
+
+        let mut no_db_look = base.clone();
+        no_db_look.render.hide_db_numbers = true;
+        let no_db = render_with("no_db", &no_db_look).unwrap();
+        assert_ne!(no_db, baseline, "hide_db_numbers must change the exported spectrum");
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

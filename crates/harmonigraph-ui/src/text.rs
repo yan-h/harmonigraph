@@ -348,6 +348,17 @@ fn close_run(ends: &mut Vec<u32>, end: usize) {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static LAST_FLUSHED_PIECES: std::cell::RefCell<Vec<TextPiece>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The pieces flushed by the most recent [`TextBatch::flush`] on this thread.
+#[cfg(test)]
+pub(crate) fn take_flushed_pieces() -> Vec<TextPiece> {
+    LAST_FLUSHED_PIECES.with(|pieces| std::mem::take(&mut *pieces.borrow_mut()))
+}
+
 impl TextBatch {
     /// Bounds of the letterforms already laid out, excluding mark bitmap padding.
     ///
@@ -675,7 +686,8 @@ impl TextBatch {
         }
         #[cfg(test)]
         {
-            self.pieces.clear();
+            let flushed = std::mem::take(&mut self.pieces);
+            LAST_FLUSHED_PIECES.with(|pieces| *pieces.borrow_mut() = flushed);
             self.marks.clear();
         }
         painter.add(harmonigraph_render::text_paint_callback(
@@ -710,7 +722,8 @@ impl TextBatch {
     ) -> harmonigraph_render::LatticeLabels {
         #[cfg(test)]
         {
-            self.pieces.clear();
+            let flushed = std::mem::take(&mut self.pieces);
+            LAST_FLUSHED_PIECES.with(|pieces| *pieces.borrow_mut() = flushed);
             self.marks.clear();
         }
         let marks = marks_snapshot(painter.ctx());

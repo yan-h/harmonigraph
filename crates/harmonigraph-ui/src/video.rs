@@ -209,6 +209,16 @@ pub struct RenderConfig {
     /// Which pitch range the render draws; see [`PitchRangeRender`]. A
     /// composition choice like Video history: a recorded look keeps its own.
     pub pitch_range: PitchRangeRender,
+    /// Fit the lattice camera pan, zoom and frame split to every shown note in
+    /// the take when exporting, keeping yaw, pitch and projection. Overrides
+    /// recorded camera pan and zoom; yaw and pitch still follow the take.
+    /// The preview keeps showing the dialled framing. A composition choice
+    /// like Video history and Frequency range: a recorded look keeps its own.
+    pub frame_notes: bool,
+    /// Hide the dB level numbers on the Analyzer in the Video preview and
+    /// exported videos, keeping the dB grid lines. The docked Analyzer always
+    /// shows them. A composition choice: a recorded look keeps its own.
+    pub hide_db_numbers: bool,
     /// The composed video frame — aspect ratio and the lattice/spectral split.
     /// Edited and previewed in the Video pane; the offline renderer reads it
     /// to compose the same picture.
@@ -262,6 +272,12 @@ impl Default for RenderConfig {
             // Fit, so an export drops the bands a piece leaves dark without a
             // range dialled for it (Yan, #1976).
             pitch_range: PitchRangeRender::Fit,
+            // Off: opt-in so hand-framed cameras and pan/zoom automation stay
+            // untouched unless asked for.
+            frame_notes: false,
+            // Off: show dB numbers by default so existing exports keep them
+            // unless opted out.
+            hide_db_numbers: false,
             frame: RenderFrame::default(),
             // 1440 on the short edge — 2560x1440 at the default 16:9 frame,
             // as captured from the DAW on 2026-10-07.
@@ -309,6 +325,8 @@ impl RenderConfig {
             stop_bar: _,
             spectrogram: _,
             pitch_range: _,
+            frame_notes: _,
+            hide_db_numbers: _,
             frame: _,
             short_edge,
             tail,
