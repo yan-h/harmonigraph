@@ -137,8 +137,12 @@ pub struct Settings {
 }
 
 impl Settings {
+    pub fn count(start: f64, end: f64, fps: f64) -> u64 {
+        ((end - start).max(0.0) * fps).round() as u64
+    }
+
     pub fn frame_count(&self) -> u64 {
-        ((self.end - self.start).max(0.0) * self.fps).round() as u64
+        Self::count(self.start, self.end, self.fps)
     }
 
     /// The song time frame `frame` draws, from its index rather than a

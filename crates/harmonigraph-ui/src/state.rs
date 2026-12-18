@@ -358,6 +358,11 @@ pub struct EditorPrefs {
     /// Tape mode's harmony row (persisted; see
     /// [`panes::spectral::tape::HarmonyRow`]), here for the Spiral's reason.
     pub(crate) harmony: panes::spectral::tape::HarmonyRow,
+    /// Automatically clear the live display history
+    /// ([`PictureState::clear_accumulated`]) when arming Record take, so the
+    /// live editor starts from the same empty picture an export does.
+    /// Editor-only: exports always start empty and never read this.
+    pub clear_on_record: bool,
 }
 
 impl Default for EditorPrefs {
@@ -376,6 +381,7 @@ impl Default for EditorPrefs {
             show_perf_detail: false,
             spiral: Default::default(),
             harmony: Default::default(),
+            clear_on_record: false,
         }
     }
 }

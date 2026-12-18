@@ -351,8 +351,7 @@ fn frame_notes(ui: &mut egui::Ui, state: &mut PictureState) {
             let framed = state.appearance.frame_lattice(&positions);
             if framed.is_some() {
                 // It sets the zoom and pan outright; the orbit it keeps.
-                let set = [ParamKey::CameraDistance, ParamKey::CameraPanX, ParamKey::CameraPanY];
-                crate::camera_movement::set_outright(ui.ctx(), &set);
+                crate::camera_movement::set_outright(ui.ctx(), &ParamKey::FRAMING);
             }
             let outcome = match framed {
                 Some(true) => None,
@@ -374,6 +373,12 @@ fn frame_notes(ui: &mut egui::Ui, state: &mut PictureState) {
             crate::widgets::label(ui, text);
         }
     }
+    crate::widgets::checkbox(ui, &mut state.appearance.render.frame_notes, "Auto-frame on export")
+        .on_hover_text(
+            "Fit the lattice camera pan, zoom and frame split to every shown note played in the \
+             take when exporting, keeping yaw, pitch and projection. Overrides recorded camera \
+             pan and zoom. The preview here keeps showing your dialled framing.",
+        );
 }
 
 /// Empty the four things that accumulate, in one press, next to the button
@@ -391,7 +396,7 @@ fn frame_notes(ui: &mut egui::Ui, state: &mut PictureState) {
 /// tuning — so there is nothing to undo and no confirmation to sit through. It
 /// does not change a video: an export draws from its take alone, replaying
 /// the take's notes from its start, whatever the live picture holds.
-fn clear_everything(ui: &mut egui::Ui, state: &mut PictureState) {
+fn clear_everything(ui: &mut egui::Ui, state: &mut PictureState, clear_on_record: &mut bool) {
     button_row(ui, |ui| {
         if ui
             .button("Clear display history")
@@ -403,6 +408,9 @@ fn clear_everything(ui: &mut egui::Ui, state: &mut PictureState) {
             state.clear_accumulated();
         }
     });
+    crate::widgets::checkbox(ui, clear_on_record, "Clear on record").on_hover_text(
+        "Automatically run Clear display history when arming Record take (held notes stay, matching Clear display history). Does not change the export itself.",
+    );
 }
 
 /// Turning a recorded take into a video: its history window, export queue
@@ -477,6 +485,15 @@ fn render_controls(
                      Choose Dialled to crop by hand. The preview here keeps showing the range as set.",
                 ),
             ],
+        );
+        crate::widgets::checkbox(
+            ui,
+            &mut state.appearance.render.hide_db_numbers,
+            "Hide dB numbers",
+        )
+        .on_hover_text(
+            "Hide the dB level numbers on the Analyzer in the Video preview and exported videos, \
+             keeping the dB grid lines. The docked Analyzer always shows them.",
         );
         // Here rather than beside Finish recording: a render choice like Output
         // size, which a queued export takes from the current look.
@@ -748,7 +765,7 @@ fn record_controls(
                 );
             });
         }
-        clear_everything(ui, state);
+        clear_everything(ui, state, &mut interaction.prefs.clear_on_record);
     });
 }
 
@@ -759,7 +776,7 @@ const RECORDED_HINT: &str = "Each take's own appearance, saved when it was recor
 /// and what the queue survives.
 const QUEUE_HINT: &str = "Every job captures the selected look and the current Video settings. \
      Under Recorded, only Output size, Tail, Encoder and Archive copy are the current ones: the take keeps the rest of the look it was recorded with. \
-     Recorded camera movement wins during replay. \
+     Recorded camera movement wins during replay, except Auto-frame on export replaces recorded pan and zoom with the whole-take fit. \
      The queue survives closing this editor, but removing the plugin or closing the project cancels unfinished jobs, and there is no resume after a crash.";
 
 /// Captured export requests and instance-owned job controls. The builder is
@@ -1755,6 +1772,8 @@ mod export_tests {
         recorded.render.frame.split = 0.3;
         recorded.render.spectrogram = SpectrogramRender::Scrolling;
         recorded.render.pitch_range = crate::PitchRangeRender::Dialled;
+        recorded.render.frame_notes = true;
+        recorded.render.hide_db_numbers = true;
         recorded.render.short_edge = 720;
         recorded.render.tail = 5.0;
         recorded.render.encoder = VideoEncoder::X264;
@@ -1789,6 +1808,8 @@ mod export_tests {
         assert_eq!(frame.lattice, LatticeSide::Top);
         assert_eq!(render.spectrogram, SpectrogramRender::Scrolling);
         assert_eq!(render.pitch_range, crate::PitchRangeRender::Dialled);
+        assert!(render.frame_notes);
+        assert!(render.hide_db_numbers);
         assert_eq!(render.short_edge, 1080);
         assert_eq!(render.tail, 2.0);
         assert_eq!(render.encoder, VideoEncoder::Hardware);

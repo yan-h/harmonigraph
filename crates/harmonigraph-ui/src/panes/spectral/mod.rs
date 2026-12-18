@@ -67,6 +67,15 @@ impl Navigation {
     fn is_preview(self) -> bool {
         matches!(self, Navigation::Preview)
     }
+
+    /// The live docked Analyzer (open or folded), rather than a video
+    /// composition (Video preview or offline export).
+    pub(super) fn is_editor(self) -> bool {
+        match self {
+            Navigation::Docked | Navigation::Folded(_) => true,
+            Navigation::None | Navigation::Preview => false,
+        }
+    }
 }
 
 /// The compact frequency spelling drawn along the pane's pitch axis.
@@ -586,62 +595,21 @@ pub(crate) fn spectral_pane(
     // over a bright spectrogram slab, or over the spectrum's own fill, has no
     // contrast to rely on at all.
     let mut labels = crate::text::TextBatch::default();
-    // Which way the label's own edge faces its ruling: back down the pitch
-    // axis, since the anchor above offsets it up that axis and it grows the
-    // same way.
-    let facing = -axes.dir_pitch();
-    for (p, label) in axis_labels {
-        let (pos, align) = axes.text_anchor(p, label_d, LABEL_GAP_PT, label_into);
-        // That anchor pins the label's layout BOX, and the gap wanted is
-        // between the ruling and the digits — so the air the font leaves on
-        // the facing edge comes back off it, and `LABEL_GAP_PT` is what a
-        // reader measures rather than a floor under it.
-        let pos = pos + facing * crate::text::ink_inset(&painter, &label, &marking_font, facing);
-        labels.text(
-            &painter,
-            pos,
-            align,
-            label,
-            marking_font.clone(),
-            theme::picture_marking(),
-            theme::picture(),
-        );
-    }
-    // The level numbers, up the high-pitch end of the analyzer — the one end
-    // of the pitch axis where a column of numbers crosses nothing it is not
-    // measuring. Written where the frequency numbers are not: those ride the
-    // depth axis' far edge and read ACROSS the pitch axis, so the two columns
-    // meet only in the corner between them.
-    //
-    // Set BESIDE their rulings rather than across them — a ruling through the
-    // middle of the digits cuts the number it is supposed to be named by — and
-    // always on the same side of them, the one the analyzer's peaks reach (see
-    // `level_label_into`).
-    let level_edge = axes.dir_pitch();
-    let level_depth = axes.dir_depth();
-    let into = level_label_into(joined);
-    for level in levels.iter().filter(|level| show_spectrum && level.numbered) {
-        let label = level_label(level.db);
-        let (pos, align) = axes.text_anchor(1.0, level_d(level.level), -LABEL_INSET_PT, into);
-        // Two corrections, on the two axes the anchor offsets along: the inset a
-        // reader measures runs from the pane's edge to the digits, and the gap
-        // from the ruling to them. Both are to the INK, so the font's own air on
-        // each facing edge comes back off — the same correction the frequency
-        // labels make against their rulings, on one axis more.
-        let toward_line = -level_depth * into.signum();
-        let pos = pos
-            + level_edge * crate::text::ink_inset(&painter, &label, &marking_font, level_edge)
-            + toward_line * crate::text::ink_inset(&painter, &label, &marking_font, toward_line);
-        labels.text(
-            &painter,
-            pos,
-            align,
-            label,
-            marking_font.clone(),
-            theme::picture_marking(),
-            theme::picture(),
-        );
-    }
+    paint_axis_labels(
+        &painter,
+        &axes,
+        &axis_labels,
+        label_d,
+        label_into,
+        &levels,
+        level_d,
+        joined,
+        show_spectrum,
+        navigation,
+        state.appearance.render.hide_db_numbers,
+        &marking_font,
+        &mut labels,
+    );
     // Each note's own name, over the ribbon it belongs to. In the same batch
     // as the axis labels, and so over the same pictures: a name that could be
     // buried by a loud slab — or by the ribbon it is naming — names nothing.
@@ -723,6 +691,86 @@ pub(crate) fn spectral_pane(
     }
     if let Some(window) = song {
         tape::keep_window(ui, surface, window);
+    }
+}
+
+/// Paint the pitch-axis frequency numbers and (unless hidden for a video view)
+/// the level-axis dB numbers into `labels`.
+#[allow(clippy::too_many_arguments)]
+fn paint_axis_labels(
+    painter: &egui::Painter,
+    axes: &Axes,
+    axis_labels: &[(f32, String)],
+    label_d: f32,
+    label_into: f32,
+    levels: &[axes::LevelRuling],
+    level_d: impl Fn(f32) -> f32,
+    joined: bool,
+    show_spectrum: bool,
+    navigation: Navigation,
+    hide_db_numbers: bool,
+    marking_font: &egui::FontId,
+    labels: &mut crate::text::TextBatch,
+) {
+    // Which way the label's own edge faces its ruling: back down the pitch
+    // axis, since the anchor above offsets it up that axis and it grows the
+    // same way.
+    let facing = -axes.dir_pitch();
+    for (p, label) in axis_labels {
+        let (pos, align) = axes.text_anchor(*p, label_d, LABEL_GAP_PT, label_into);
+        // That anchor pins the label's layout BOX, and the gap wanted is
+        // between the ruling and the digits — so the air the font leaves on
+        // the facing edge comes back off it, and `LABEL_GAP_PT` is what a
+        // reader measures rather than a floor under it.
+        let pos = pos + facing * crate::text::ink_inset(painter, label, marking_font, facing);
+        labels.text(
+            painter,
+            pos,
+            align,
+            label.clone(),
+            marking_font.clone(),
+            theme::picture_marking(),
+            theme::picture(),
+        );
+    }
+    // The level numbers, up the high-pitch end of the analyzer — the one end
+    // of the pitch axis where a column of numbers crosses nothing it is not
+    // measuring. Written where the frequency numbers are not: those ride the
+    // depth axis' far edge and read ACROSS the pitch axis, so the two columns
+    // meet only in the corner between them.
+    //
+    // Set BESIDE their rulings rather than across them — a ruling through the
+    // middle of the digits cuts the number it is supposed to be named by — and
+    // always on the same side of them, the one the analyzer's peaks reach (see
+    // `level_label_into`).
+    // Hide only the dB numbers — keeping their grid lines — in the Video
+    // preview and exported videos when requested; the docked Analyzer always
+    // shows them.
+    let show_db_numbers = show_spectrum && !(!navigation.is_editor() && hide_db_numbers);
+    let level_edge = axes.dir_pitch();
+    let level_depth = axes.dir_depth();
+    let into = level_label_into(joined);
+    for level in levels.iter().filter(|level| show_db_numbers && level.numbered) {
+        let label = level_label(level.db);
+        let (pos, align) = axes.text_anchor(1.0, level_d(level.level), -LABEL_INSET_PT, into);
+        // Two corrections, on the two axes the anchor offsets along: the inset a
+        // reader measures runs from the pane's edge to the digits, and the gap
+        // from the ruling to them. Both are to the INK, so the font's own air on
+        // each facing edge comes back off — the same correction the frequency
+        // labels make against their rulings, on one axis more.
+        let toward_line = -level_depth * into.signum();
+        let pos = pos
+            + level_edge * crate::text::ink_inset(painter, &label, marking_font, level_edge)
+            + toward_line * crate::text::ink_inset(painter, &label, marking_font, toward_line);
+        labels.text(
+            painter,
+            pos,
+            align,
+            label,
+            marking_font.clone(),
+            theme::picture_marking(),
+            theme::picture(),
+        );
     }
 }
 

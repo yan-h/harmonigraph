@@ -99,6 +99,9 @@ impl EditorShared {
             // aligned to the picture by construction (no bounce, no offset).
             // Silent-but-harmless if no audio reaches that input.
             self.take.start(self.ui.picture.appearance.serialize());
+            if self.take.is_recording() && self.ui.workspace.interaction.prefs.clear_on_record {
+                self.ui.picture.clear_accumulated();
+            }
         } else if !self.ui.workspace.interaction.take.recording && recording {
             self.take.stop();
         }
@@ -342,5 +345,53 @@ mod tests {
         let appearance = harmonigraph_ui::AppearanceDocument::parse(&blob).unwrap();
         assert_eq!(appearance.serialize(), expected);
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// `EditorPrefs::clear_on_record` clears accumulated live display history
+    /// (label trail and roll) on the arm transition when enabled, and leaves it
+    /// intact when off.
+    #[test]
+    fn clear_on_record_clears_live_display_history_only_when_enabled() {
+        for clear_on_record in [false, true] {
+            let (recorder, control) = harmonigraph_record::channel(crate::BUILD_TAG);
+            let directory = std::env::temp_dir()
+                .join(format!("clear-on-record-{clear_on_record}-{}", std::process::id()));
+            let probe = harmonigraph_record::testing::worker_probe(&control, directory.clone());
+            let mut shared = EditorShared::new(control);
+            shared.ui.workspace.interaction.prefs.clear_on_record = clear_on_record;
+            let tracker = &mut shared.ui.picture.runtime.tracker;
+            tracker.handle_event(harmonigraph_core::NoteEvent::on(
+                0.0,
+                SourceId::DIRECT,
+                0,
+                60,
+                0.8,
+            ));
+            tracker.handle_event(harmonigraph_core::NoteEvent::off(0.1, SourceId::DIRECT, 0, 60));
+            tracker.prune(10.0, &harmonigraph_core::Envelope::default());
+            assert!(!tracker.history().is_empty(), "fixture must hold label history");
+            assert_eq!(tracker.roll().notes().count(), 1, "fixture must hold a roll note");
+
+            shared.take_pass(|shared| shared.ui.workspace.interaction.take.recording = true);
+            assert!(shared.take.is_recording(), "{}", shared.take.status());
+            assert_eq!(
+                shared.ui.picture.runtime.tracker.history().is_empty(),
+                clear_on_record,
+                "clear_on_record={clear_on_record}: label history",
+            );
+            assert_eq!(
+                shared.ui.picture.runtime.tracker.roll().notes().count(),
+                usize::from(!clear_on_record),
+                "clear_on_record={clear_on_record}: roll notes",
+            );
+            drop(shared);
+            drop(recorder);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !probe.finished() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(probe.finished());
+            let _ = std::fs::remove_dir_all(directory);
+        }
     }
 }

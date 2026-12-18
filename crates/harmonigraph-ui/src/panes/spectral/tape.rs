@@ -193,17 +193,14 @@ impl SongAxis {
     }
 }
 
-/// Only the editor's own copy of the pane has a tape to show or a pointer to
-/// cue it with.
-pub(super) fn editor(navigation: Navigation) -> bool {
-    matches!(navigation, Navigation::Docked | Navigation::Folded(_))
-}
-
 /// This copy of the pane draws the tape: it is the editor's, in Tape mode,
 /// with a far region to draw it in.
 pub(super) fn active(state: &PictureState, navigation: Navigation) -> bool {
     let view = &state.runtime.tape;
-    view.present && view.showing && editor(navigation) && state.appearance.spectrum.has_far_region()
+    view.present
+        && view.showing
+        && navigation.is_editor()
+        && state.appearance.spectrum.has_far_region()
 }
 
 fn window_id(surface: usize) -> egui::Id {
