@@ -148,13 +148,17 @@ pub fn frame_orbits(
             .is_some_and(|(lo, hi)| lo.min_element() >= -1.0 && hi.max_element() <= 1.0)
     };
     // Recentring at one distance moves the picture a little at another under
-    // perspective, so the rounds alternate, and the best-centred camera that
-    // fits is the answer: a round can only make things worse where the view
-    // is all but edge-on to the sheet.
-    let mut best: Option<(f32, Camera)> = None;
-    for _ in 0..PASSES {
-        if let Some(target) = recentred(&camera, orbits, &nodes, aspect) {
-            camera.target = target;
+    // perspective, so the rounds alternate. A single orbit always picks the
+    // best-centred fitting camera; across multiple orbits, opposing yaws can
+    // widen the union box while shrinking its midpoint, so pass 0 evaluates the
+    // geometric middle first and `best` prefers the tightest fitting distance.
+    let multi = orbits.len() > 1;
+    let mut best: Option<(f32, f32, Camera)> = None;
+    for pass in 0..PASSES {
+        if !multi || pass > 0 {
+            if let Some(target) = recentred(&camera, orbits, &nodes, aspect) {
+                camera.target = target;
+            }
         }
         // The nearest distance that holds every node. Pulling the eye back
         // along its own axis shrinks every node's offset from the middle of
@@ -185,12 +189,20 @@ pub fn frame_orbits(
             extent_over(&camera, orbits, &nodes, aspect).filter(|_| fits(&camera))
         {
             let off = ((lo + hi) * 0.5).abs().max_element();
-            if best.is_none_or(|(nearest, _)| off < nearest) {
-                best = Some((off, camera));
+            let better = best.is_none_or(|(best_dist, best_off, _)| {
+                if multi {
+                    camera.distance + 1e-4 < best_dist
+                        || ((camera.distance - best_dist).abs() <= 1e-4 && off < best_off)
+                } else {
+                    off < best_off
+                }
+            });
+            if better {
+                best = Some((camera.distance, off, camera));
             }
         }
     }
-    let camera = best.map_or(camera, |(_, camera)| camera);
+    let camera = best.map_or(camera, |(_, _, camera)| camera);
     let shape = match extent_over(&camera, orbits, &nodes, aspect) {
         Some((lo, hi)) => {
             let half = (hi - lo) * 0.5;
@@ -233,13 +245,15 @@ fn recentred(
         crate::Projection::Perspective => camera.distance,
         crate::Projection::Orthographic | crate::Projection::Cabinet => Camera::MAX_DISTANCE,
     };
-    let middle = |target: Vec3| {
-        let (lo, hi) = extent_over(&Camera { target, distance, ..*camera }, orbits, nodes, aspect)?;
-        Some((lo + hi) * 0.5)
-    };
-    let here = middle(camera.target)?;
-    let dx = middle(camera.target + Vec3::X)? - here;
-    let dy = middle(camera.target + Vec3::Y)? - here;
+    let bounds =
+        |target: Vec3| extent_over(&Camera { target, distance, ..*camera }, orbits, nodes, aspect);
+    let mid = |(lo, hi): (Vec2, Vec2)| (lo + hi) * 0.5;
+    let reach = |(lo, hi): (Vec2, Vec2)| lo.abs().max(hi.abs()).max_element();
+    let here_bounds = bounds(camera.target)?;
+    let here = mid(here_bounds);
+    let here_reach = reach(here_bounds);
+    let dx = mid(bounds(camera.target + Vec3::X)?) - here;
+    let dy = mid(bounds(camera.target + Vec3::Y)?) - here;
     let det = dx.x * dy.y - dy.x * dx.y;
     if det.abs() < 1e-6 {
         return None;
@@ -250,9 +264,13 @@ fn recentred(
         (here.x * dx.y - dx.x * here.y) / det,
         0.0,
     );
+    let multi = orbits.len() > 1;
     for _ in 0..HALVINGS {
         let target = camera.target + step;
-        if middle(target).is_some_and(|m| m.abs().max_element() < here.abs().max_element()) {
+        if bounds(target).is_some_and(|b| {
+            mid(b).abs().max_element() < here.abs().max_element()
+                && (!multi || reach(b) <= here_reach + 1e-5)
+        }) {
             return Some(target);
         }
         step *= 0.5;
@@ -566,5 +584,56 @@ mod tests {
         let huge = [LatticePos::new(-10, 0, 0), LatticePos::new(10, 0, 0)];
         let over = frame_orbits(opening, &orbits, &view, &huge, 1.0).unwrap();
         assert!(!over.fits);
+
+        // Yaw sweep crossing ±π/2 (opposing front/back sides): `recentred` must
+        // not widen the union extent or push `target` off-center into a bloated
+        // or falsely clipping fit.
+        let chord =
+            [LatticePos::new(-2, -4, 0), LatticePos::new(-2, 4, 0), LatticePos::new(3, 4, 0)];
+        let sweep: Vec<(f32, f32)> = (0..=30).map(|i| (-2.5 + i as f32 * 0.1, 0.3)).collect();
+        let persp_sweep = Camera {
+            projection: Projection::Perspective,
+            yaw: -2.5,
+            pitch: 0.3,
+            ..Camera::default()
+        };
+        let framed_sweep = frame_orbits(persp_sweep, &sweep, &view, &chord, 1.0).unwrap();
+        assert!(framed_sweep.fits);
+        assert!(
+            framed_sweep.camera.distance < 15.0,
+            "yaw sweep across ±π/2 should stay near geometric center (~13.75), got {} at {:?}",
+            framed_sweep.camera.distance,
+            framed_sweep.camera.target,
+        );
+        let chord_nodes = drawn(&view, &chord);
+        for &(yaw, pitch) in &sweep {
+            let (lo, hi) =
+                extent(&Camera { yaw, pitch, ..framed_sweep.camera }, &chord_nodes, 1.0).unwrap();
+            assert!(
+                lo.min_element() >= -1.0 && hi.max_element() <= 1.0,
+                "sweep ({yaw}, {pitch}) clipped: {lo}..{hi}"
+            );
+        }
+
+        // Opposing orthographic yaws with 7-limit depth: must stay fitting
+        // rather than shooting off-center to `fits = false`.
+        let mut view_7 = view.clone();
+        view_7.min_sevens = -1;
+        view_7.max_sevens = 1;
+        let depth_chord =
+            [LatticePos::new(-2, -4, -1), LatticePos::new(-2, 4, 0), LatticePos::new(3, 4, 1)];
+        let opposing = [(0.11, 0.62), (3.11, 0.98)];
+        let ortho_opp = Camera {
+            projection: Projection::Orthographic,
+            yaw: 0.11,
+            pitch: 0.62,
+            ..Camera::default()
+        };
+        let framed_opp = frame_orbits(ortho_opp, &opposing, &view_7, &depth_chord, 1.0).unwrap();
+        assert!(
+            framed_opp.fits,
+            "opposing yaws with 7-limit depth should fit (~15.3), got distance {} at {:?}",
+            framed_opp.camera.distance, framed_opp.camera.target,
+        );
     }
 }
