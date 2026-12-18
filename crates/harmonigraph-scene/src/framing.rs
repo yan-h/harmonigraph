@@ -101,9 +101,32 @@ pub fn frame(
     positions: &[LatticePos],
     aspect: f32,
 ) -> Option<Framed> {
+    frame_orbits(camera, &[(camera.yaw, camera.pitch)], view, positions, aspect)
+}
+
+/// [`frame`] across every `(yaw, pitch)` orbit in `orbits`, finding one static
+/// pan and distance that keeps all of `positions` on screen at every orbit.
+///
+/// Cabinet ignores yaw and pitch, so only `camera`'s own orbit is evaluated
+/// there. `camera.yaw` and `camera.pitch` are returned unchanged; `fits` is
+/// `false` if no distance up to [`Camera::MAX_DISTANCE`] keeps every node on
+/// screen at every orbit.
+pub fn frame_orbits(
+    camera: Camera,
+    orbits: &[(f32, f32)],
+    view: &ViewConfig,
+    positions: &[LatticePos],
+    aspect: f32,
+) -> Option<Framed> {
     if positions.is_empty() || !(aspect.is_finite() && aspect > 0.0) {
         return None;
     }
+    let single = [(camera.yaw, camera.pitch)];
+    let orbits = if orbits.is_empty() || camera.projection == crate::Projection::Cabinet {
+        &single[..]
+    } else {
+        orbits
+    };
     let center = view.center();
     let nodes: Vec<(Vec3, f32)> = positions
         .iter()
@@ -121,7 +144,7 @@ pub fn frame(
     camera.target = ((lo + hi) * 0.5).extend(0.0);
     camera.distance = camera.distance.clamp(Camera::MIN_DISTANCE, Camera::MAX_DISTANCE);
     let fits = |camera: &Camera| {
-        extent(camera, &nodes, aspect)
+        extent_over(camera, orbits, &nodes, aspect)
             .is_some_and(|(lo, hi)| lo.min_element() >= -1.0 && hi.max_element() <= 1.0)
     };
     // Recentring at one distance moves the picture a little at another under
@@ -130,7 +153,7 @@ pub fn frame(
     // is all but edge-on to the sheet.
     let mut best: Option<(f32, Camera)> = None;
     for _ in 0..PASSES {
-        if let Some(target) = recentred(&camera, &nodes, aspect) {
+        if let Some(target) = recentred(&camera, orbits, &nodes, aspect) {
             camera.target = target;
         }
         // The nearest distance that holds every node. Pulling the eye back
@@ -158,7 +181,9 @@ pub fn frame(
             }
             far
         };
-        if let Some((lo, hi)) = extent(&camera, &nodes, aspect).filter(|_| fits(&camera)) {
+        if let Some((lo, hi)) =
+            extent_over(&camera, orbits, &nodes, aspect).filter(|_| fits(&camera))
+        {
             let off = ((lo + hi) * 0.5).abs().max_element();
             if best.is_none_or(|(nearest, _)| off < nearest) {
                 best = Some((off, camera));
@@ -166,7 +191,7 @@ pub fn frame(
         }
     }
     let camera = best.map_or(camera, |(_, camera)| camera);
-    let shape = match extent(&camera, &nodes, aspect) {
+    let shape = match extent_over(&camera, orbits, &nodes, aspect) {
         Some((lo, hi)) => {
             let half = (hi - lo) * 0.5;
             half.x / half.y * aspect
@@ -195,7 +220,12 @@ pub fn frame(
 /// step solved at the target's depth wide of the middle and sometimes far down
 /// the view axis. Under orthographic and cabinet the middle is affine in the
 /// target, and the first step is exact.
-fn recentred(camera: &Camera, nodes: &[(Vec3, f32)], aspect: f32) -> Option<Vec3> {
+fn recentred(
+    camera: &Camera,
+    orbits: &[(f32, f32)],
+    nodes: &[(Vec3, f32)],
+    aspect: f32,
+) -> Option<Vec3> {
     // Where the middle falls is the same at every distance under the affine
     // projections, so they find it from the farthest, where a pan that
     // changes a node's depth cannot take it behind the near plane.
@@ -204,7 +234,7 @@ fn recentred(camera: &Camera, nodes: &[(Vec3, f32)], aspect: f32) -> Option<Vec3
         crate::Projection::Orthographic | crate::Projection::Cabinet => Camera::MAX_DISTANCE,
     };
     let middle = |target: Vec3| {
-        let (lo, hi) = extent(&Camera { target, distance, ..*camera }, nodes, aspect)?;
+        let (lo, hi) = extent_over(&Camera { target, distance, ..*camera }, orbits, nodes, aspect)?;
         Some((lo + hi) * 0.5)
     };
     let here = middle(camera.target)?;
@@ -248,6 +278,23 @@ pub(crate) fn billboard_corners(
 ) -> [Vec4; 4] {
     [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
         .map(|(x, y)| transform * (center + (right * x + up * y) * radius).extend(1.0))
+}
+
+/// The union NDC rectangle covered across every `(yaw, pitch)` orbit in `orbits`.
+fn extent_over(
+    camera: &Camera,
+    orbits: &[(f32, f32)],
+    nodes: &[(Vec3, f32)],
+    aspect: f32,
+) -> Option<(Vec2, Vec2)> {
+    let mut lo = Vec2::splat(f32::INFINITY);
+    let mut hi = Vec2::splat(f32::NEG_INFINITY);
+    for &(yaw, pitch) in orbits {
+        let (orbit_lo, orbit_hi) = extent(&Camera { yaw, pitch, ..*camera }, nodes, aspect)?;
+        lo = lo.min(orbit_lo);
+        hi = hi.max(orbit_hi);
+    }
+    (lo.is_finite() && hi.is_finite()).then_some((lo, hi))
 }
 
 /// The NDC rectangle the nodes' billboards cover, each `(center, radius)`
@@ -461,5 +508,63 @@ mod tests {
                 "{class:?} lights none of {found:?}"
             );
         }
+    }
+
+    /// Fitting across multiple `(yaw, pitch)` orbits keeps every node inside
+    /// the frame at every angle in the sweep (and reports `fits = false` when
+    /// an orbit pushes them past `MAX_DISTANCE`).
+    #[test]
+    fn framing_across_orbits_keeps_every_angle_in_frame() {
+        let view = view();
+        let span = [LatticePos::new(-6, 0, 0), LatticePos::new(6, 0, 0)];
+        let nodes = drawn(&view, &span);
+        let opening = Camera {
+            projection: Projection::Orthographic,
+            yaw: 0.0,
+            pitch: 0.7,
+            ..Camera::default()
+        };
+        let orbits = [(0.0, 0.7), (0.0, 0.0)];
+
+        // Single-angle fit at pitch 0.7 clips at pitch 0.0.
+        let single = frame(opening, &view, &span, 1.0).unwrap();
+        let (lo_flat, hi_flat) =
+            extent(&Camera { pitch: 0.0, ..single.camera }, &nodes, 1.0).unwrap();
+        assert!(lo_flat.min_element() < -1.0 || hi_flat.max_element() > 1.0);
+
+        // Multi-orbit fit holds both pitch 0.7 and pitch 0.0 inside [-1, 1].
+        let multi = frame_orbits(opening, &orbits, &view, &span, 1.0).unwrap();
+        assert!(multi.fits);
+        assert!(multi.camera.distance > single.camera.distance);
+        for &(yaw, pitch) in &orbits {
+            let (lo, hi) = extent(&Camera { yaw, pitch, ..multi.camera }, &nodes, 1.0).unwrap();
+            assert!(
+                lo.min_element() >= -1.0 && hi.max_element() <= 1.0,
+                "orbit ({yaw}, {pitch}) clipped: {lo}..{hi}"
+            );
+        }
+
+        // Perspective with moving yaw and pitch also keeps every angle inside.
+        let persp = Camera {
+            projection: Projection::Perspective,
+            yaw: 0.0,
+            pitch: 0.7,
+            ..Camera::default()
+        };
+        let persp_orbits = [(0.0, 0.7), (0.4, 0.2), (0.0, 0.0)];
+        let multi_p = frame_orbits(persp, &persp_orbits, &view, &span, 1.2).unwrap();
+        assert!(multi_p.fits);
+        for &(yaw, pitch) in &persp_orbits {
+            let (lo, hi) = extent(&Camera { yaw, pitch, ..multi_p.camera }, &nodes, 1.2).unwrap();
+            assert!(
+                lo.min_element() >= -1.0 && hi.max_element() <= 1.0,
+                "perspective ({yaw}, {pitch}) clipped: {lo}..{hi}"
+            );
+        }
+
+        // Too wide once flattened: reports fits = false instead of silently clipping.
+        let huge = [LatticePos::new(-10, 0, 0), LatticePos::new(10, 0, 0)];
+        let over = frame_orbits(opening, &orbits, &view, &huge, 1.0).unwrap();
+        assert!(!over.fits);
     }
 }

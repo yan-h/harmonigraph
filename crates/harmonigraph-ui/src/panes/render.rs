@@ -351,8 +351,7 @@ fn frame_notes(ui: &mut egui::Ui, state: &mut PictureState) {
             let framed = state.appearance.frame_lattice(&positions);
             if framed.is_some() {
                 // It sets the zoom and pan outright; the orbit it keeps.
-                let set = [ParamKey::CameraDistance, ParamKey::CameraPanX, ParamKey::CameraPanY];
-                crate::camera_movement::set_outright(ui.ctx(), &set);
+                crate::camera_movement::set_outright(ui.ctx(), &ParamKey::FRAMING);
             }
             let outcome = match framed {
                 Some(true) => None,
@@ -410,7 +409,7 @@ fn clear_everything(ui: &mut egui::Ui, state: &mut PictureState, clear_on_record
         }
     });
     crate::widgets::checkbox(ui, clear_on_record, "Clear on record").on_hover_text(
-        "Automatically clear the live display history when arming Record take, so the editor starts from the same empty picture the export draws. Does not change the export itself.",
+        "Automatically run Clear display history when arming Record take (held notes stay, matching Clear display history). Does not change the export itself.",
     );
 }
 
@@ -777,7 +776,7 @@ const RECORDED_HINT: &str = "Each take's own appearance, saved when it was recor
 /// and what the queue survives.
 const QUEUE_HINT: &str = "Every job captures the selected look and the current Video settings. \
      Under Recorded, only Output size, Tail, Encoder and Archive copy are the current ones: the take keeps the rest of the look it was recorded with. \
-     Recorded camera movement wins during replay. \
+     Recorded camera movement wins during replay, except Auto-frame on export replaces recorded pan and zoom with the whole-take fit. \
      The queue survives closing this editor, but removing the plugin or closing the project cancels unfinished jobs, and there is no resume after a crash.";
 
 /// Captured export requests and instance-owned job controls. The builder is

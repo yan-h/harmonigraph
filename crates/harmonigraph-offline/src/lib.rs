@@ -397,7 +397,7 @@ fn export(args: Args) -> Result<(), String> {
     // the loop — everything between typing the command and having the file.
     let began = std::time::Instant::now();
     let take_path = args.take.ok_or("no take file given (--help for usage)")?;
-    let take = harmonigraph_take::Take::read(&take_path).map_err(|e| e.to_string())?;
+    let mut take = harmonigraph_take::Take::read(&take_path).map_err(|e| e.to_string())?;
     let replacement = args
         .appearance
         .as_ref()
@@ -418,7 +418,6 @@ fn export(args: Args) -> Result<(), String> {
         eprintln!("{warning}");
     }
     let frame = appearance.render.frame;
-    let layout = Layout::split(frame.lattice, frame.split);
     let size = output_size(args.size, &appearance.render);
     // An explicit --size at a different aspect renders a DIFFERENT picture
     // from the one the take was framed in — nothing letterboxes or crops to
@@ -487,15 +486,19 @@ fn export(args: Args) -> Result<(), String> {
         (None, only) => only,
     };
     let start = start_of_render(args.start, capture_start, lead);
-    let mut settings =
-        Settings { layout, size, pixels_per_point: scale, fps: args.fps, start, end, audio_start };
-    if settings.frame_count() == 0 {
+    if Settings::count(start, end, args.fps) == 0 {
         return Err(format!(
             "nothing to render: the start ({start:.2}s) is at or past the end ({end:.2}s)"
         ));
     }
 
     // Here rather than in `render` because they read the take.
+    // Auto-frame updates `appearance.render.frame.split` and strips recorded
+    // pan/zoom from `take.params` before `Layout` and `Replay` are built.
+    fit::apply_lattice(&mut take, size, start, end, &mut appearance);
+    let layout = Layout::split(appearance.render.frame.lattice, appearance.render.frame.split);
+    let settings =
+        Settings { layout, size, pixels_per_point: scale, fps: args.fps, start, end, audio_start };
     fit::apply(
         appearance.render.pitch_range,
         &take,
@@ -503,11 +506,6 @@ fn export(args: Args) -> Result<(), String> {
         &settings,
         &mut appearance.spectrum,
     )?;
-    let framed = fit::apply_lattice(&take, &settings, &mut appearance);
-    if framed {
-        settings.layout =
-            Layout::split(appearance.render.frame.lattice, appearance.render.frame.split);
-    }
 
     let out = args.out.unwrap_or_else(|| {
         std::path::Path::new(&take_path).with_extension("mp4").display().to_string()
@@ -563,9 +561,6 @@ fn export(args: Args) -> Result<(), String> {
         }
     };
     let mut replay = Replay::new(take);
-    if framed {
-        replay.params.hold_framing();
-    }
     let mut pushed = 0u64;
     let rendered = render::render(&mut replay, audio.as_mut(), &settings, appearance, |frame| {
         let next = sink.push(frame)?;
@@ -1027,80 +1022,103 @@ mod tests {
         base.render.frame.split = 0.5;
         base.spectrum.roll_fraction = 0.5;
 
-        let lines = [
-            Record::Header(Header { appearance: Some(base.serialize()), ..Default::default() }),
-            Record::Run(RunRecord::default()),
-            Record::Param(ParamRecord {
-                t: 0.0,
-                id: ParamKey::CameraDistance.id().into(),
-                value: 24.0,
-            }),
-            Record::Param(ParamRecord { t: 0.0, id: ParamKey::CameraPanX.id().into(), value: 8.0 }),
-            Record::Param(ParamRecord { t: 0.0, id: ParamKey::CameraPanY.id().into(), value: 6.0 }),
-            Record::Canonical(CanonicalRecord::Delta(
-                NoteRecord {
+        let write_take = |path: &std::path::Path, distance: f32| {
+            let lines = [
+                Record::Header(Header { appearance: Some(base.serialize()), ..Default::default() }),
+                Record::Run(RunRecord::default()),
+                Record::Param(ParamRecord {
                     t: 0.0,
-                    note: 60,
-                    kind: NoteKind::On { velocity: 0.8 },
-                    ..Default::default()
-                }
-                .into(),
-            )),
-            Record::Canonical(CanonicalRecord::Delta(
-                NoteRecord {
+                    id: ParamKey::CameraDistance.id().into(),
+                    value: distance,
+                }),
+                Record::Param(ParamRecord {
                     t: 0.0,
-                    note: 67,
-                    kind: NoteKind::On { velocity: 0.8 },
-                    ..Default::default()
-                }
-                .into(),
-            )),
-        ];
-        let encoded =
-            lines.iter().map(|r| ron::to_string(r).unwrap()).collect::<Vec<_>>().join("\n");
-        std::fs::write(&take_path, encoded).unwrap();
-
-        let render_with = |name: &str, appearance: &harmonigraph_ui::AppearanceDocument| {
-            let look = directory.join(format!("{name}.ron"));
-            std::fs::write(&look, appearance.serialize()).unwrap();
-            let out = directory.join(format!("{name}.png"));
-            let args = parse_args_from([
-                take_path.display().to_string(),
-                "--appearance".into(),
-                look.display().to_string(),
-                "--out".into(),
-                out.display().to_string(),
-                "--start".into(),
-                "0".into(),
-                "--end".into(),
-                "0.1".into(),
-                "--fps".into(),
-                "10".into(),
-            ])
-            .unwrap()
-            .unwrap();
-            match export(args) {
-                Ok(()) => Some(
-                    image::open(directory.join(format!("{name}-00000.png"))).unwrap().into_rgba8(),
-                ),
-                Err(err) if err.contains("no usable GPU adapter") => None,
-                Err(err) => panic!("{err}"),
-            }
+                    id: ParamKey::CameraPanX.id().into(),
+                    value: 8.0,
+                }),
+                Record::Param(ParamRecord {
+                    t: 0.0,
+                    id: ParamKey::CameraPanY.id().into(),
+                    value: 6.0,
+                }),
+                Record::Canonical(CanonicalRecord::Delta(
+                    NoteRecord {
+                        t: 0.0,
+                        note: 60,
+                        kind: NoteKind::On { velocity: 0.8 },
+                        ..Default::default()
+                    }
+                    .into(),
+                )),
+                Record::Canonical(CanonicalRecord::Delta(
+                    NoteRecord {
+                        t: 0.0,
+                        note: 67,
+                        kind: NoteKind::On { velocity: 0.8 },
+                        ..Default::default()
+                    }
+                    .into(),
+                )),
+            ];
+            let encoded =
+                lines.iter().map(|r| ron::to_string(r).unwrap()).collect::<Vec<_>>().join("\n");
+            std::fs::write(path, encoded).unwrap();
         };
+        write_take(&take_path, 24.0);
+        let near_take_path = directory.join("piece-near.take");
+        write_take(&near_take_path, 4.0);
 
-        let Some(baseline) = render_with("baseline", &base) else {
+        let render_with =
+            |name: &str,
+             path: &std::path::Path,
+             appearance: &harmonigraph_ui::AppearanceDocument| {
+                let look = directory.join(format!("{name}.ron"));
+                std::fs::write(&look, appearance.serialize()).unwrap();
+                let out = directory.join(format!("{name}.png"));
+                let args = parse_args_from([
+                    path.display().to_string(),
+                    "--appearance".into(),
+                    look.display().to_string(),
+                    "--out".into(),
+                    out.display().to_string(),
+                    "--start".into(),
+                    "0".into(),
+                    "--end".into(),
+                    "0.1".into(),
+                    "--fps".into(),
+                    "10".into(),
+                ])
+                .unwrap()
+                .unwrap();
+                match export(args) {
+                    Ok(()) => Some(
+                        image::open(directory.join(format!("{name}-00000.png")))
+                            .unwrap()
+                            .into_rgba8(),
+                    ),
+                    Err(err) if err.contains("no usable GPU adapter") => None,
+                    Err(err) => panic!("{err}"),
+                }
+            };
+
+        let Some(baseline) = render_with("baseline", &take_path, &base) else {
             std::fs::remove_dir_all(directory).unwrap();
             return;
         };
         let mut framed_look = base.clone();
         framed_look.render.frame_notes = true;
-        let framed = render_with("framed", &framed_look).unwrap();
-        assert_ne!(framed, baseline, "frame_notes must change the exported framing");
+        let framed = render_with("framed", &take_path, &framed_look).unwrap();
+        let framed_near = render_with("framed-near", &near_take_path, &framed_look).unwrap();
+        assert!(framed != baseline, "frame_notes must change the exported framing");
+        assert!(
+            framed == framed_near,
+            "frame_notes must override recorded camera distance regardless of the take's zoom"
+        );
 
         let mut no_db_look = base.clone();
         no_db_look.render.hide_db_numbers = true;
-        let no_db = render_with("no_db", &no_db_look).unwrap();
-        assert_ne!(no_db, baseline, "hide_db_numbers must change the exported spectrum");
+        let no_db = render_with("no_db", &take_path, &no_db_look).unwrap();
+        assert!(no_db != baseline, "hide_db_numbers must change the exported spectrum");
         std::fs::remove_dir_all(directory).unwrap();
     }
 }

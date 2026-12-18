@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 use crate::render::Settings;
 use crate::replay::ReplayParams;
 use crate::wav::Audio;
-use harmonigraph_core::{LatticePos, NoteTracker, PitchClass, Tuning};
-use harmonigraph_take::{Take, WARNING_PREFIX};
+use harmonigraph_core::{LatticePos, NoteTracker, PitchClass, SourceId, Tuning};
+use harmonigraph_take::{CanonicalRecord, NoteKind, Take, WARNING_PREFIX};
 use harmonigraph_ui::params::{ParamBackend, ParamKey};
 use harmonigraph_ui::{
     AppearanceDocument, PitchFit, PitchRangeRender, SpectrumAnalysis, SpectrumConfig,
@@ -110,14 +110,109 @@ fn opening_params(take: &Take, start: f64, end: f64) -> ReplayParams {
     params
 }
 
+/// The distinct `(yaw, pitch)` camera orbits active over `[start, end]`,
+/// starting from `opening`. Equal-timestamp `CameraYaw` and `CameraPitch`
+/// records are applied together so no intermediate pair is sampled; dense
+/// automation is sampled at ~0.01 rad steps while keeping exact endpoints and
+/// per-axis extrema.
+fn orbit_angles(
+    take: &Take,
+    start: f64,
+    end: f64,
+    opening: &AppearanceDocument,
+) -> Vec<(f32, f32)> {
+    const STEP_RAD: f32 = 0.01;
+    let params = ReplayParams::default();
+    let mut probe = opening.clone();
+    let mut i = 0;
+    while let Some(record) = take.params.get(i).filter(|r| r.t <= start) {
+        if let Some(key) = ParamKey::from_id(&record.id) {
+            if !key.is_framing() {
+                params.set(key, record.value);
+            }
+        }
+        i += 1;
+    }
+    probe.sync_camera(&params);
+    let current = |probe: &AppearanceDocument| {
+        let [yaw, pitch, ..] = probe.camera_movement();
+        (yaw, pitch)
+    };
+    let first = current(&probe);
+    let mut angles = vec![first];
+    let mut extremes = [first; 4]; // min yaw, max yaw, min pitch, max pitch
+    while let Some(record) = take.params.get(i).filter(|r| r.t <= end) {
+        let t = record.t;
+        let mut moved = false;
+        while let Some(record) = take.params.get(i).filter(|r| r.t <= t) {
+            if let Some(key) = ParamKey::from_id(&record.id) {
+                if !key.is_framing() {
+                    params.set(key, record.value);
+                    moved = true;
+                }
+            }
+            i += 1;
+        }
+        if moved {
+            probe.sync_camera(&params);
+            let pair = current(&probe);
+            if pair.0 < extremes[0].0 {
+                extremes[0] = pair;
+            }
+            if pair.0 > extremes[1].0 {
+                extremes[1] = pair;
+            }
+            if pair.1 < extremes[2].1 {
+                extremes[2] = pair;
+            }
+            if pair.1 > extremes[3].1 {
+                extremes[3] = pair;
+            }
+            let &(ly, lp) = angles.last().expect("seeded with opening angle");
+            if (pair.0 - ly).abs().max((pair.1 - lp).abs()) >= STEP_RAD {
+                angles.push(pair);
+            }
+        }
+    }
+    let last = current(&probe);
+    if angles.last().copied() != Some(last) {
+        angles.push(last);
+    }
+    for pair in extremes {
+        if !angles.contains(&pair) {
+            angles.push(pair);
+        }
+    }
+    angles
+}
+
+/// What [`lattice_positions`] found across a take up to `end`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LatticeScan {
+    pub positions: Vec<LatticePos>,
+    /// Whether any shown note sounded at all, distinguishing an empty take from
+    /// one whose played pitches lit nothing inside the opening camera's reach.
+    pub saw_shown_notes: bool,
+}
+
 /// Every lattice node lit by shown notes in `take` up to `end`, resolved under
 /// the tuning in force at each moment and nearest `probe`'s camera center.
-pub fn lattice_positions(take: &Take, end: f64, probe: &AppearanceDocument) -> Vec<LatticePos> {
+///
+/// Equal-timestamp batches are applied whole before reading source visibility
+/// (so `Hub::publish` deltas preceding an opening `shown: false` baseline, or a
+/// `NoteOn` followed at the same timestamp by `Tuning`, never leak hidden or
+/// pre-bend pitches), and short notes still waiting out their attack
+/// (`Envelope::release_start`) stay active across tuning changes just as
+/// `NodeMotion` keeps them lit on the lattice (#1893).
+pub fn lattice_positions(take: &Take, end: f64, probe: &AppearanceDocument) -> LatticeScan {
+    let env = probe.view.envelope();
     let mut tracker = NoteTracker::new();
     let mut tuning =
         take.configurations.first().map(|record| record.resolved().tuning).unwrap_or_default();
     let mut positions = Vec::new();
     let mut pending = BTreeSet::<PitchClass>::new();
+    let mut attacking: Vec<(f64, PitchClass)> = Vec::new();
+    let mut saw_shown_notes = false;
     let flush =
         |pending: &mut BTreeSet<PitchClass>, tuning: &Tuning, positions: &mut Vec<LatticePos>| {
             if pending.is_empty() {
@@ -151,44 +246,109 @@ pub fn lattice_positions(take: &Take, end: f64, probe: &AppearanceDocument) -> V
             }
             ci += 1;
         }
-        if tuning_changed {
-            pending.extend(tracker.held_shown().map(|voice| voice.pitch_class));
-        }
+        let mut released = Vec::new();
+        let mut had_events = false;
         while let Some(record) = take.events.get(ei).filter(|r| r.time() <= t) {
+            had_events = true;
+            if let CanonicalRecord::Delta(delta) = record {
+                match delta.event.kind {
+                    NoteKind::Off | NoteKind::On { .. } => {
+                        let source = SourceId(delta.event.source);
+                        for voice in tracker.held_voices() {
+                            if voice.source == source
+                                && voice.channel == delta.event.channel
+                                && voice.note == delta.event.note
+                            {
+                                released.push((voice.source, voice.on_time, voice.pitch_class));
+                            }
+                        }
+                    }
+                    NoteKind::SourceReset => {
+                        let source = SourceId(delta.event.source);
+                        for voice in tracker.held_voices() {
+                            if voice.source == source {
+                                released.push((voice.source, voice.on_time, voice.pitch_class));
+                            }
+                        }
+                    }
+                    NoteKind::SessionReset => {
+                        for voice in tracker.held_voices() {
+                            released.push((voice.source, voice.on_time, voice.pitch_class));
+                        }
+                    }
+                    NoteKind::Tuning { .. } | NoteKind::Expression { .. } => {}
+                }
+            }
             record.apply(&mut tracker).expect("validated canonical take");
-            pending.extend(tracker.held_shown().map(|voice| voice.pitch_class));
             ei += 1;
+        }
+        for (source, on_time, pitch_class) in released {
+            if tracker.hides(source) {
+                continue;
+            }
+            saw_shown_notes = true;
+            let release_at = env.release_start(on_time, t);
+            if release_at > t {
+                attacking.push((release_at, pitch_class));
+            }
+            if !tuning_changed || on_time == t || release_at > t {
+                pending.insert(pitch_class);
+            }
+        }
+        if tuning_changed {
+            attacking.retain(|&(until, _)| until > t);
+            for &(_, pitch_class) in &attacking {
+                pending.insert(pitch_class);
+            }
+        }
+        if tuning_changed || had_events {
+            for voice in tracker.held_shown() {
+                saw_shown_notes = true;
+                pending.insert(voice.pitch_class);
+            }
         }
     }
     flush(&mut pending, &tuning, &mut positions);
     positions.sort_unstable_by_key(|p| (p.threes, p.fives, p.sevens));
     positions.dedup();
-    positions
+    LatticeScan { positions, saw_shown_notes }
 }
 
 /// Auto-frame on export (`RenderConfig::frame_notes`): fit the lattice camera
-/// pan, zoom and frame split to every shown note in `take` up to `settings.end`,
-/// against the output aspect of `settings.size`.
+/// pan, zoom and frame split to every shown note in `take` up to `end`,
+/// against the output aspect of `size` and every recorded `(yaw, pitch)` orbit
+/// over `[start, end]`, and strip recorded framing channels (`ParamKey::FRAMING`)
+/// from `take.params` so replay keeps the fitted pan and zoom while yaw and
+/// pitch still follow the take.
 ///
-/// Returns `true` when framing was applied (so the caller updates its `Layout`
-/// and holds out recorded pan/zoom in `ReplayParams`). Returns `false` when
-/// disabled or when nothing in the take lit a node in reach, leaving
-/// `appearance` untouched.
+/// Returns `true` when framing was applied, or `false` when disabled or when
+/// nothing in the take lit a node in reach (leaving `appearance` and `take`
+/// untouched).
 pub fn apply_lattice(
-    take: &Take,
-    settings: &Settings,
+    take: &mut Take,
+    size: [u32; 2],
+    start: f64,
+    end: f64,
     appearance: &mut AppearanceDocument,
 ) -> bool {
     if !appearance.render.frame_notes {
         return false;
     }
-    let opening = opening_params(take, settings.start, settings.end);
+    let opening = opening_params(take, start, end);
     let mut candidate = appearance.clone();
     candidate.sync_camera(&opening);
-    let positions = lattice_positions(take, settings.end, &candidate);
-    let aspect = settings.size[0] as f32 / settings.size[1].max(1) as f32;
-    let Some(fits) = candidate.frame_lattice_at(&positions, aspect) else {
-        eprintln!("lattice framing: nothing played lit a node in reach, so drawn as dialled");
+    let scan = lattice_positions(take, end, &candidate);
+    let orbits = orbit_angles(take, start, end, &candidate);
+    let aspect = size[0] as f32 / size[1].max(1) as f32;
+    let Some(fits) = candidate.frame_lattice_at(&scan.positions, aspect, &orbits) else {
+        if scan.saw_shown_notes {
+            eprintln!(
+                "{WARNING_PREFIX}lattice framing: none of the notes played lit a node near the \
+                 opening camera, so drawn as dialled"
+            );
+        } else {
+            eprintln!("lattice framing: nothing played to frame, so drawn as dialled");
+        }
         return false;
     };
     let split = candidate.render.frame.split;
@@ -201,7 +361,7 @@ pub fn apply_lattice(
     } else {
         eprintln!(
             "lattice framed to {} notes: split {:.0}%, distance {:.2}, center ({:.1}, {:.1})",
-            positions.len(),
+            scan.positions.len(),
             split * 100.0,
             distance,
             fives,
@@ -209,6 +369,7 @@ pub fn apply_lattice(
         );
     }
     *appearance = candidate;
+    take.params.retain(|record| ParamKey::from_id(&record.id).is_none_or(|key| !key.is_framing()));
     true
 }
 
@@ -453,29 +614,306 @@ mod tests {
         let mut disabled = AppearanceDocument::default();
         disabled.render.frame_notes = false;
         let before = disabled.serialize();
-        assert!(!apply_lattice(&take, &settings, &mut disabled));
+        let mut disabled_take = take.clone();
+        assert!(!apply_lattice(
+            &mut disabled_take,
+            settings.size,
+            settings.start,
+            settings.end,
+            &mut disabled,
+        ));
         assert_eq!(disabled.serialize(), before);
+        assert_eq!(disabled_take.params, take.params);
 
         // Enabled: frames all four shown nodes across both tunings (including
-        // the one held across the tuning change, excluding hidden and late).
+        // the one held across the tuning change, excluding hidden and late),
+        // and strips only the framing channels from `take.params` so replay
+        // keeps the fitted pan/zoom while yaw and pitch stay live.
         let mut enabled = AppearanceDocument::default();
         enabled.render.frame_notes = true;
         enabled.render.frame.split = 0.85;
-        let positions = lattice_positions(&take, settings.end, &opening_probe);
-        assert_eq!(positions, vec![origin, just_e, fifth, just_far]);
-        assert!(apply_lattice(&take, &settings, &mut enabled));
+        let scan = lattice_positions(&take, settings.end, &opening_probe);
+        assert!(scan.saw_shown_notes);
+        assert_eq!(scan.positions, vec![origin, just_e, fifth, just_far]);
+        let mut framed_take = take.clone();
+        framed_take.params.push(ParamRecord {
+            t: 1.0,
+            id: ParamKey::CameraYaw.id().into(),
+            value: 0.7,
+        });
+        framed_take.params.push(ParamRecord {
+            t: 1.0,
+            id: ParamKey::CameraDistance.id().into(),
+            value: 4.0,
+        });
+        assert!(apply_lattice(
+            &mut framed_take,
+            settings.size,
+            settings.start,
+            settings.end,
+            &mut enabled,
+        ));
         assert_ne!(enabled.render.frame.split, 0.85);
         assert_ne!(enabled.camera.distance, 20.0);
-        // Opening yaw and pitch from take.params were preserved.
-        let [yaw, pitch, ..] = enabled.camera_movement();
+        // Opening yaw and pitch from take.params were preserved, and replay
+        // advances yaw while holding fitted pan/zoom.
+        let [yaw, pitch, fitted_dist, fitted_x, fitted_y] = enabled.camera_movement();
         assert!((yaw - 0.2).abs() < 1e-6, "{yaw}");
         assert!((pitch - 0.1).abs() < 1e-6, "{pitch}");
+        let mut replay = crate::replay::Replay::new(framed_take);
+        let mut state = harmonigraph_ui::PictureState::new(
+            harmonigraph_render::wgpu::TextureFormat::Rgba8Unorm,
+        );
+        state.install_appearance(enabled.clone());
+        replay.advance_to(&mut state.runtime, 1.5);
+        state.appearance.sync_camera(&replay.params);
+        let [replayed_yaw, replayed_pitch, dist, x, y] = state.appearance.camera_movement();
+        assert!((replayed_yaw - 0.7).abs() < 1e-6, "{replayed_yaw}");
+        assert!((replayed_pitch - 0.1).abs() < 1e-6, "{replayed_pitch}");
+        assert!((dist - fitted_dist).abs() < 1e-6, "{dist} vs {fitted_dist}");
+        assert!((x - fitted_x).abs() < 1e-6, "{x} vs {fitted_x}");
+        assert!((y - fitted_y).abs() < 1e-6, "{y} vs {fitted_y}");
 
         // Empty take: returns false and leaves the look untouched.
         let mut empty_look = AppearanceDocument::default();
         empty_look.render.frame_notes = true;
         let before_empty = empty_look.serialize();
-        assert!(!apply_lattice(&Take::default(), &settings, &mut empty_look));
+        let mut empty_take = Take::default();
+        assert!(!apply_lattice(
+            &mut empty_take,
+            settings.size,
+            settings.start,
+            settings.end,
+            &mut empty_look,
+        ));
         assert_eq!(empty_look.serialize(), before_empty);
+    }
+
+    /// Simultaneous deltas and baselines/tuning at one timestamp are applied
+    /// as one batch (so `Hub::publish` deltas before an opening `shown: false`
+    /// baseline and pre-`Tuning` pitches never leak into the fit, while a
+    /// shown zero-length pulse still counts); and a short note still finishing
+    /// its attack (`Envelope::release_start`) across a tuning change lights
+    /// its node under the new tuning too.
+    #[test]
+    fn lattice_scan_respects_same_timestamp_batches_and_attacking_releases() {
+        use harmonigraph_core::configuration::{ConfigMutation, ConfigReducer, TuningModes};
+        use harmonigraph_core::Tempered;
+        use harmonigraph_take::ConfigurationRecord;
+
+        let mut reducer = ConfigReducer::default();
+        reducer.apply(ConfigMutation::Restore {
+            raw: Tuning::default(),
+            modes: TuningModes { tempered: Tempered::default(), learning: false },
+            policy: Default::default(),
+        });
+        let twelve_tet = reducer.resolved();
+        reducer.apply(ConfigMutation::Restore {
+            raw: Tuning::just(),
+            modes: TuningModes { tempered: Tempered::default(), learning: false },
+            policy: Default::default(),
+        });
+        let just = reducer.resolved();
+
+        let take = Take {
+            configurations: vec![
+                ConfigurationRecord::new(0.0, twelve_tet),
+                ConfigurationRecord::new(0.10, just),
+            ],
+            events: vec![
+                // Hidden source 1: `Hub::publish` flushes onset delta before
+                // its opening `shown: false` baseline at the same timestamp.
+                CanonicalRecord::Delta(DeltaRecord {
+                    event: NoteRecord {
+                        source: 1,
+                        t: 0.0,
+                        channel: 0,
+                        note: 61,
+                        kind: NoteKind::On { velocity: 0.8 },
+                    },
+                    sequence: 1,
+                    lifetime: 1,
+                    ..Default::default()
+                }),
+                CanonicalRecord::Baseline(Box::new(BaselineRecord {
+                    source: 1,
+                    t: 0.0,
+                    output_cut: 1,
+                    shown: false,
+                    ..Default::default()
+                })),
+                // Shown source 0: NoteOn at 60 immediately bent by Tuning at
+                // the same timestamp to 67 (G, +1 fifth) — raw C must not leak.
+                CanonicalRecord::Delta(
+                    NoteRecord {
+                        source: 0,
+                        t: 0.0,
+                        channel: 0,
+                        note: 60,
+                        kind: NoteKind::On { velocity: 0.8 },
+                    }
+                    .into(),
+                ),
+                CanonicalRecord::Delta(
+                    NoteRecord {
+                        source: 0,
+                        t: 0.0,
+                        channel: 0,
+                        note: 60,
+                        kind: NoteKind::Tuning { semitones: 7.0 },
+                    }
+                    .into(),
+                ),
+                // Released at 50 ms while `fade_time` is 339 ms: still attacking
+                // when tuning switches to pure JI at 100 ms, where 12-TET G
+                // (700¢) matches `(-7, -1, 0)` (700.001¢).
+                CanonicalRecord::Delta(
+                    NoteRecord { source: 0, t: 0.05, channel: 0, note: 60, kind: NoteKind::Off }
+                        .into(),
+                ),
+                // Zero-length shown pulse at t = 0.20 (just C, origin): still counts.
+                CanonicalRecord::Delta(
+                    NoteRecord {
+                        source: 0,
+                        t: 0.20,
+                        channel: 0,
+                        note: 60,
+                        kind: NoteKind::On { velocity: 0.8 },
+                    }
+                    .into(),
+                ),
+                CanonicalRecord::Delta(
+                    NoteRecord { source: 0, t: 0.20, channel: 0, note: 60, kind: NoteKind::Off }
+                        .into(),
+                ),
+            ],
+            ..Default::default()
+        };
+
+        let mut probe = AppearanceDocument::default();
+        probe.view.center_fives = 0;
+        probe.view.center_threes = 0;
+        probe.view.fade_time = 0.339;
+        let scan = lattice_positions(&take, 1.0, &probe);
+        assert!(scan.saw_shown_notes);
+        // Must contain: 12-TET G (1, 0, 0), JI-attacking 12-TET G (-7, -1, 0),
+        // and the t = 0.20 zero-length C pulse (0, 0, 0). Must NOT contain
+        // hidden source 1's C# or the pre-Tuning C under 12-TET (already absent
+        // if we test without the pulse, and verified via exact position list).
+        assert_eq!(
+            scan.positions,
+            vec![LatticePos::new(-7, -1, 0), LatticePos::new(0, 0, 0), LatticePos::new(1, 0, 0),],
+            "{:?}",
+            scan.positions
+        );
+        // Verify pre-Tuning C really did not leak before t = 0.20.
+        let before_pulse = lattice_positions(&take, 0.15, &probe);
+        assert_eq!(
+            before_pulse.positions,
+            vec![LatticePos::new(-7, -1, 0), LatticePos::new(1, 0, 0)],
+            "{:?}",
+            before_pulse.positions
+        );
+
+        // Shown note that lights nothing in reach: `saw_shown_notes` is true,
+        // `positions` is empty, and `apply_lattice` leaves look untouched.
+        let mut unlit_take = Take {
+            events: vec![CanonicalRecord::Delta(DeltaRecord {
+                event: NoteRecord {
+                    source: 0,
+                    t: 0.1,
+                    channel: 0,
+                    note: 60,
+                    kind: NoteKind::On { velocity: 0.8 },
+                },
+                pitch_microcents: Some(6_050_000_000), // 50¢ between nodes in 12-TET
+                ..Default::default()
+            })],
+            ..Default::default()
+        };
+        let unlit_scan = lattice_positions(&unlit_take, 1.0, &probe);
+        assert!(unlit_scan.saw_shown_notes);
+        assert!(unlit_scan.positions.is_empty());
+        let mut look = probe.clone();
+        look.render.frame_notes = true;
+        let before = look.serialize();
+        assert!(!apply_lattice(&mut unlit_take, [1600, 900], 0.0, 1.0, &mut look));
+        assert_eq!(look.serialize(), before);
+    }
+
+    /// Recorded orbit automation (`CameraPitch` moving from tilted to flat in
+    /// Orthographic projection) is accounted for so later frames do not clip.
+    #[test]
+    fn auto_frame_accounts_for_recorded_orbit_changes() {
+        use harmonigraph_core::configuration::{ConfigMutation, ConfigReducer, TuningModes};
+        use harmonigraph_core::Tempered;
+        use harmonigraph_take::{ConfigurationRecord, ParamRecord};
+
+        let mut reducer = ConfigReducer::default();
+        reducer.apply(ConfigMutation::Restore {
+            raw: Tuning::just(),
+            modes: TuningModes { tempered: Tempered::default(), learning: false },
+            policy: Default::default(),
+        });
+        let just = reducer.resolved();
+        let pitch_of = |pos: LatticePos| {
+            let cents = just.tuning.pitch_class(pos).to_cents() as f64;
+            (6_000_000_000.0 + cents * 1_000_000.0).round() as i64
+        };
+        let lo = LatticePos::new(-6, 0, 0);
+        let hi = LatticePos::new(6, 0, 0);
+
+        let mut static_take = Take {
+            configurations: vec![ConfigurationRecord::new(0.0, just)],
+            params: vec![
+                ParamRecord { t: 0.0, id: ParamKey::CameraYaw.id().into(), value: 0.0 },
+                ParamRecord { t: 0.0, id: ParamKey::CameraPitch.id().into(), value: 0.7 },
+                ParamRecord { t: 0.0, id: ParamKey::CameraPanX.id().into(), value: 0.0 },
+                ParamRecord { t: 0.0, id: ParamKey::CameraPanY.id().into(), value: 0.0 },
+            ],
+            events: vec![
+                CanonicalRecord::Delta(DeltaRecord {
+                    event: NoteRecord {
+                        t: 0.1,
+                        note: 60,
+                        kind: NoteKind::On { velocity: 0.8 },
+                        ..Default::default()
+                    },
+                    pitch_microcents: Some(pitch_of(lo)),
+                    ..Default::default()
+                }),
+                CanonicalRecord::Delta(DeltaRecord {
+                    event: NoteRecord {
+                        t: 0.2,
+                        note: 67,
+                        kind: NoteKind::On { velocity: 0.8 },
+                        ..Default::default()
+                    },
+                    pitch_microcents: Some(pitch_of(hi)),
+                    ..Default::default()
+                }),
+            ],
+            ..Default::default()
+        };
+        let mut moving_take = static_take.clone();
+        moving_take.params.push(ParamRecord {
+            t: 0.5,
+            id: ParamKey::CameraPitch.id().into(),
+            value: 0.0,
+        });
+
+        let mut base = AppearanceDocument::default();
+        base.render.frame_notes = true;
+        base.camera.projection = harmonigraph_scene::Projection::Orthographic;
+        let mut static_look = base.clone();
+        let mut moving_look = base;
+        assert!(apply_lattice(&mut static_take, [1000, 1000], 0.0, 1.0, &mut static_look));
+        assert!(apply_lattice(&mut moving_take, [1000, 1000], 0.0, 1.0, &mut moving_look));
+        assert!(
+            moving_look.camera.distance > static_look.camera.distance + 1.0,
+            "moving pitch 0.7 -> 0.0 must pull further back: {} vs {}",
+            moving_look.camera.distance,
+            static_look.camera.distance
+        );
     }
 }

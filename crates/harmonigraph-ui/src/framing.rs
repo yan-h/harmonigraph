@@ -60,23 +60,32 @@ impl AppearanceDocument {
     pub fn frame_lattice(&mut self, positions: &[LatticePos]) -> Option<bool> {
         let frame = self.render.frame;
         let aspect = frame.aspect_w.max(1) as f32 / frame.aspect_h.max(1) as f32;
-        self.frame_lattice_at(positions, aspect)
+        self.frame_lattice_at(positions, aspect, &[(self.camera.yaw, self.camera.pitch)])
     }
 
     /// [`frame_lattice`](Self::frame_lattice) against an explicit output
-    /// `aspect` (`width / height`), for an offline export whose `--size` may
-    /// recompose to a different aspect than `render.frame` names.
-    pub fn frame_lattice_at(&mut self, positions: &[LatticePos], aspect: f32) -> Option<bool> {
+    /// `aspect` (`width / height`) and every `(yaw, pitch)` orbit in `orbits`,
+    /// for an offline export whose `--size` or recorded orbit automation may
+    /// move from the opening frame.
+    pub fn frame_lattice_at(
+        &mut self,
+        positions: &[LatticePos],
+        aspect: f32,
+        orbits: &[(f32, f32)],
+    ) -> Option<bool> {
         let frame = self.render.frame;
         let across = frame.lattice.sizes_by_height();
         let pane = |split: f32| if across { aspect / split } else { aspect * split };
         // The content's shape is the camera's to say, and it does not depend
         // on the pane it is framed in except under perspective, where the
         // pane it will actually fill is the better one to measure in.
-        let shape = framing::frame(self.camera, &self.view, positions, pane(frame.split))?.aspect;
+        let shape =
+            framing::frame_orbits(self.camera, orbits, &self.view, positions, pane(frame.split))?
+                .aspect;
         let wanted = if across { aspect / shape } else { shape / aspect };
         let split = wanted.clamp(RenderFrame::SPLIT_MIN, RenderFrame::SPLIT_MAX);
-        let framed = framing::frame(self.camera, &self.view, positions, pane(split))?;
+        let framed =
+            framing::frame_orbits(self.camera, orbits, &self.view, positions, pane(split))?;
         self.render.frame.split = split;
         let center = self.view.center();
         let camera = framed.camera;

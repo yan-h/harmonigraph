@@ -48,6 +48,15 @@ impl ParamKey {
         [CameraYaw, CameraPitch, CameraDistance, CameraPanX, CameraPanY]
     };
 
+    /// The camera channels framing sets outright and Auto-frame on export
+    /// overrides: zoom and pan, leaving yaw and pitch free to follow the take.
+    pub const FRAMING: [ParamKey; 3] =
+        [ParamKey::CameraDistance, ParamKey::CameraPanX, ParamKey::CameraPanY];
+
+    pub fn is_framing(self) -> bool {
+        Self::FRAMING.contains(&self)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             ParamKey::CameraYaw => "Horizontal angle",

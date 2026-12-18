@@ -353,7 +353,7 @@ so a notice never moves a control being dragged.
 Host map-offset parameters explicitly name whole generator steps rather than tuning intervals.
 
 Video keeps **Finish recording**, **Stop at bar**, **Clear display history** and **Clear on record** with Record take.
-**Clear on record** automatically clears the live display history when arming Record take so the editor starts from the same empty picture an export draws;
+**Clear on record** automatically runs **Clear display history** when arming Record take (held notes stay, matching **Clear display history**);
 exports always start empty either way.
 Finishing a take starts rendering;
 **Queue last take** in **Exports** renders the last take again with the selected look and the current video settings.

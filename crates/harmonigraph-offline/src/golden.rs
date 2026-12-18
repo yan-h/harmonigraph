@@ -291,6 +291,7 @@ impl Shot {
         cfg.roll_seconds = WINDOW;
         (cfg.low_midi, cfg.high_midi) = self.range;
         appearance.render.spectrogram = SpectrogramRender::Scrolling;
+        appearance.render.hide_db_numbers = false;
         tune(&mut appearance);
         Take {
             header: Header { appearance: Some(appearance.serialize()), ..Default::default() },
@@ -327,8 +328,8 @@ fn pinned_look() -> harmonigraph_ui::AppearanceDocument {
 ///
 /// Except `render`, the Video pane's export settings: no golden reads them
 /// from the pin. Each takes its size and layout from its own `Settings`, and
-/// the one field the renderer reads, `render.spectrogram`, every shot sets
-/// itself (#1853).
+/// the fields the renderer reads (`render.spectrogram`, `render.hide_db_numbers`)
+/// every shot sets itself (#1853).
 #[test]
 fn the_pinned_look_pins_every_drawn_field() {
     fn paths(value: &ron::Value, at: &str, out: &mut Vec<String>) {
@@ -496,6 +497,7 @@ fn spectral_shadows_draw_the_frame_on_record() {
     appearance.spectrum.roll_fraction = 0.65;
     appearance.spectrum.roll_seconds = WINDOW;
     appearance.render.spectrogram = SpectrogramRender::Scrolling;
+    appearance.render.hide_db_numbers = false;
     (appearance.spectrum.low_midi, appearance.spectrum.high_midi) = shot.range;
     let style = harmonigraph_scene::ShadowStyle { width: 0.75, depth: 0.85, ..Default::default() };
     appearance.view.shadow.spectral_text = style;

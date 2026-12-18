@@ -235,6 +235,10 @@ Yan's answer to #1784 T3 cut these, so they are his decisions rather than gaps:
 
 - A pitch off the live tuning, or outside the lattice's naming reach: it lights nothing in the row, as on the lattice. A recorded 12-TET track under meantone axes is mostly unlit; under just axes 8 of its 12 pitch classes land within the half-cent match of some node in the reach and light it, taking that node's name (F and G at 0.001¢; C♯, E, F♯, A♭ and B at about 0.28¢), and only 200, 300, 900 and 1000 cents stay unlit. (Yan, #1974; corrected 2026-11-27, PR #2000.)
 
+**Cases Auto-frame on export goes without** (PR #2014; Yan, 2026-12-17), each with its cost when it occurs:
+
+- Camera panning during the take (Auto-frame on export is used without panning): notes are resolved inside the opening camera's `±12 fifths × ±20 thirds` naming reach, so notes outside that reach are dropped or matched to a copy inside it with no warning, and `Appearance: Current` does not shift that opening reach when the take recorded its opening camera.
+
 ## Backwards compatibility is not a constraint
 
 One or two personal Bitwig projects load this plugin, so a saved blob, a param range and a recorded automation lane are worth what it costs to reopen those projects and drag a bar back.

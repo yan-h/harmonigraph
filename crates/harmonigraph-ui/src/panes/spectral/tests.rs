@@ -4216,15 +4216,16 @@ fn hide_db_numbers_drops_only_level_labels_in_video_views() {
     let expected_db: Vec<String> =
         expected_levels.iter().filter(|l| l.numbered).map(|l| level_label(l.db)).collect();
     assert!(!expected_db.is_empty(), "fixture must draw at least one numbered dB level");
-    let expected_freq: Vec<String> = frequency_grid(&PitchScale::of(&cfg), axes.pitch_len())
+    let axis_labels: Vec<(f32, String)> = frequency_grid(&PitchScale::of(&cfg), axes.pitch_len())
         .into_iter()
         .filter(|r| r.numbered)
-        .map(|r| frequency_label(r.hz))
+        .map(|r| (r.t, frequency_label(r.hz)))
         .collect();
-    assert!(!expected_freq.is_empty(), "fixture must draw frequency labels");
+    assert!(!axis_labels.is_empty(), "fixture must draw frequency labels");
+    let (label_d, label_into) = label_anchor(split);
+    let font = crate::theme::picture_font(MARKING_PT);
 
-    let draw = |navigation: Navigation, hide_db_numbers: bool| {
-        let _ = crate::text::take_flushed_pieces();
+    let draw_lines = |navigation: Navigation, hide_db_numbers: bool| {
         let mut state = fresh();
         state.appearance.spectrum = cfg;
         state.appearance.render.hide_db_numbers = hide_db_numbers;
@@ -4241,38 +4242,60 @@ fn hide_db_numbers_drops_only_level_labels_in_video_views() {
                 crate::panes::lattice::NO_SOLO,
             )
         });
-        let level_lines = out
-            .shapes
+        out.shapes
             .iter()
             .filter(|s| {
                 let egui::Shape::LineSegment { points, stroke } = &s.shape else { return false };
                 is_ruling(stroke.color) && !rules_a_frequency(&axes, *points)
             })
-            .count();
-        let labels: Vec<String> =
-            crate::text::take_flushed_pieces().into_iter().map(|p| p.text).collect();
-        (level_lines, labels)
+            .count()
     };
 
-    let folded = Navigation::Folded(RegionView { split, shown: [true, true] });
+    let draw_labels = |navigation: Navigation, hide_db_numbers: bool| {
+        let mut batch = crate::text::TextBatch::default();
+        let _ = painted_into(egui::vec2(2000.0, 2000.0), rect, |ui| {
+            let painter = ui.painter_at(rect);
+            paint_axis_labels(
+                &painter,
+                &axes,
+                &axis_labels,
+                label_d,
+                label_into,
+                &expected_levels,
+                |level| split - level * budget,
+                true,
+                true,
+                navigation,
+                hide_db_numbers,
+                &font,
+                &mut batch,
+            );
+        });
+        batch.pieces().iter().map(|p| p.text.clone()).collect::<Vec<_>>()
+    };
+
+    // Folded is only ever constructed with at least one region hidden (`collapse.rs`).
+    let folded = Navigation::Folded(RegionView { split, shown: [true, false] });
     for (navigation, hides) in [
         (Navigation::Docked, false),
         (folded, false),
         (Navigation::Preview, true),
         (Navigation::None, true),
     ] {
-        let (shown_lines, shown_labels) = draw(navigation, false);
+        let shown_lines = draw_lines(navigation, false);
         assert_eq!(shown_lines, expected_levels.len(), "{navigation:?} shown level lines");
+        let shown_labels = draw_labels(navigation, false);
         for db in &expected_db {
             assert!(shown_labels.contains(db), "{navigation:?} missing dB label {db}");
         }
 
-        let (hidden_lines, hidden_labels) = draw(navigation, true);
+        let hidden_lines = draw_lines(navigation, true);
         assert_eq!(
             hidden_lines, shown_lines,
             "{navigation:?}: hiding dB numbers must keep every dB grid line",
         );
-        for freq in &expected_freq {
+        let hidden_labels = draw_labels(navigation, true);
+        for (_, freq) in &axis_labels {
             assert!(hidden_labels.contains(freq), "{navigation:?} lost frequency label {freq}");
         }
         for db in &expected_db {
