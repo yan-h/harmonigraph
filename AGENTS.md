@@ -237,7 +237,7 @@ Yan's answer to #1784 T3 cut these, so they are his decisions rather than gaps:
 
 **Cases Auto-frame on export goes without** (PR #2014; Yan, 2026-12-17), each with its cost when it occurs:
 
-- Camera panning during the take (Auto-frame on export is used without panning): notes are resolved inside the opening camera's `±12 fifths × ±20 thirds` naming reach, so notes outside that reach are dropped or matched to a copy inside it with no warning, and `Appearance: Current` does not shift that opening reach when the take recorded its opening camera.
+- Camera movement during the take (Auto-frame on export is used for static Cabinet takes with no panning or orbit movement): notes are resolved inside the opening camera's `±12 fifths × ±20 thirds` naming reach and fitted against the opening angle alone, so notes outside that reach are dropped or matched to a copy inside it with no warning, `Appearance: Current` does not shift that opening reach when the take recorded its opening camera, and recorded yaw/pitch orbit moves under Orthographic or Perspective can clip fitted notes with no warning.
 
 ## Backwards compatibility is not a constraint
 

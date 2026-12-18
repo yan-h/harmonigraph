@@ -110,82 +110,6 @@ fn opening_params(take: &Take, start: f64, end: f64) -> ReplayParams {
     params
 }
 
-/// The distinct `(yaw, pitch)` camera orbits active over `[start, end]`,
-/// starting from `opening`. Equal-timestamp `CameraYaw` and `CameraPitch`
-/// records are applied together so no intermediate pair is sampled; dense
-/// automation is sampled at ~0.01 rad steps while keeping exact endpoints and
-/// per-axis extrema.
-fn orbit_angles(
-    take: &Take,
-    start: f64,
-    end: f64,
-    opening: &AppearanceDocument,
-) -> Vec<(f32, f32)> {
-    const STEP_RAD: f32 = 0.01;
-    let params = ReplayParams::default();
-    let mut probe = opening.clone();
-    let mut i = 0;
-    while let Some(record) = take.params.get(i).filter(|r| r.t <= start) {
-        if let Some(key) = ParamKey::from_id(&record.id) {
-            if !key.is_framing() {
-                params.set(key, record.value);
-            }
-        }
-        i += 1;
-    }
-    probe.sync_camera(&params);
-    let current = |probe: &AppearanceDocument| {
-        let [yaw, pitch, ..] = probe.camera_movement();
-        (yaw, pitch)
-    };
-    let first = current(&probe);
-    let mut angles = vec![first];
-    let mut extremes = [first; 4]; // min yaw, max yaw, min pitch, max pitch
-    while let Some(record) = take.params.get(i).filter(|r| r.t <= end) {
-        let t = record.t;
-        let mut moved = false;
-        while let Some(record) = take.params.get(i).filter(|r| r.t <= t) {
-            if let Some(key) = ParamKey::from_id(&record.id) {
-                if !key.is_framing() {
-                    params.set(key, record.value);
-                    moved = true;
-                }
-            }
-            i += 1;
-        }
-        if moved {
-            probe.sync_camera(&params);
-            let pair = current(&probe);
-            if pair.0 < extremes[0].0 {
-                extremes[0] = pair;
-            }
-            if pair.0 > extremes[1].0 {
-                extremes[1] = pair;
-            }
-            if pair.1 < extremes[2].1 {
-                extremes[2] = pair;
-            }
-            if pair.1 > extremes[3].1 {
-                extremes[3] = pair;
-            }
-            let &(ly, lp) = angles.last().expect("seeded with opening angle");
-            if (pair.0 - ly).abs().max((pair.1 - lp).abs()) >= STEP_RAD {
-                angles.push(pair);
-            }
-        }
-    }
-    let last = current(&probe);
-    if angles.last().copied() != Some(last) {
-        angles.push(last);
-    }
-    for pair in extremes {
-        if !angles.contains(&pair) {
-            angles.push(pair);
-        }
-    }
-    angles
-}
-
 /// What [`lattice_positions`] found across a take up to `end`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct LatticeScan {
@@ -316,10 +240,9 @@ pub fn lattice_positions(take: &Take, end: f64, probe: &AppearanceDocument) -> L
 
 /// Auto-frame on export (`RenderConfig::frame_notes`): fit the lattice camera
 /// pan, zoom and frame split to every shown note in `take` up to `end`,
-/// against the output aspect of `size` and every recorded `(yaw, pitch)` orbit
-/// over `[start, end]`, and strip recorded framing channels (`ParamKey::FRAMING`)
-/// from `take.params` so replay keeps the fitted pan and zoom while yaw and
-/// pitch still follow the take.
+/// against the output aspect of `size` and the opening camera angle, and strip
+/// recorded framing channels (`ParamKey::FRAMING`) from `take.params` so replay
+/// keeps the fitted pan and zoom while yaw and pitch still follow the take.
 ///
 /// Returns `true` when framing was applied, or `false` when disabled or when
 /// nothing in the take lit a node in reach (leaving `appearance` and `take`
@@ -338,9 +261,8 @@ pub fn apply_lattice(
     let mut candidate = appearance.clone();
     candidate.sync_camera(&opening);
     let scan = lattice_positions(take, end, &candidate);
-    let orbits = orbit_angles(take, start, end, &candidate);
     let aspect = size[0] as f32 / size[1].max(1) as f32;
-    let Some(fits) = candidate.frame_lattice_at(&scan.positions, aspect, &orbits) else {
+    let Some(fits) = candidate.frame_lattice_at(&scan.positions, aspect) else {
         if scan.saw_shown_notes {
             eprintln!(
                 "{WARNING_PREFIX}lattice framing: none of the notes played lit a node near the \
@@ -839,81 +761,5 @@ mod tests {
         let before = look.serialize();
         assert!(!apply_lattice(&mut unlit_take, [1600, 900], 0.0, 1.0, &mut look));
         assert_eq!(look.serialize(), before);
-    }
-
-    /// Recorded orbit automation (`CameraPitch` moving from tilted to flat in
-    /// Orthographic projection) is accounted for so later frames do not clip.
-    #[test]
-    fn auto_frame_accounts_for_recorded_orbit_changes() {
-        use harmonigraph_core::configuration::{ConfigMutation, ConfigReducer, TuningModes};
-        use harmonigraph_core::Tempered;
-        use harmonigraph_take::{ConfigurationRecord, ParamRecord};
-
-        let mut reducer = ConfigReducer::default();
-        reducer.apply(ConfigMutation::Restore {
-            raw: Tuning::just(),
-            modes: TuningModes { tempered: Tempered::default(), learning: false },
-            policy: Default::default(),
-        });
-        let just = reducer.resolved();
-        let pitch_of = |pos: LatticePos| {
-            let cents = just.tuning.pitch_class(pos).to_cents() as f64;
-            (6_000_000_000.0 + cents * 1_000_000.0).round() as i64
-        };
-        let lo = LatticePos::new(-6, 0, 0);
-        let hi = LatticePos::new(6, 0, 0);
-
-        let mut static_take = Take {
-            configurations: vec![ConfigurationRecord::new(0.0, just)],
-            params: vec![
-                ParamRecord { t: 0.0, id: ParamKey::CameraYaw.id().into(), value: 0.0 },
-                ParamRecord { t: 0.0, id: ParamKey::CameraPitch.id().into(), value: 0.7 },
-                ParamRecord { t: 0.0, id: ParamKey::CameraPanX.id().into(), value: 0.0 },
-                ParamRecord { t: 0.0, id: ParamKey::CameraPanY.id().into(), value: 0.0 },
-            ],
-            events: vec![
-                CanonicalRecord::Delta(DeltaRecord {
-                    event: NoteRecord {
-                        t: 0.1,
-                        note: 60,
-                        kind: NoteKind::On { velocity: 0.8 },
-                        ..Default::default()
-                    },
-                    pitch_microcents: Some(pitch_of(lo)),
-                    ..Default::default()
-                }),
-                CanonicalRecord::Delta(DeltaRecord {
-                    event: NoteRecord {
-                        t: 0.2,
-                        note: 67,
-                        kind: NoteKind::On { velocity: 0.8 },
-                        ..Default::default()
-                    },
-                    pitch_microcents: Some(pitch_of(hi)),
-                    ..Default::default()
-                }),
-            ],
-            ..Default::default()
-        };
-        let mut moving_take = static_take.clone();
-        moving_take.params.push(ParamRecord {
-            t: 0.5,
-            id: ParamKey::CameraPitch.id().into(),
-            value: 0.0,
-        });
-
-        let mut base = AppearanceDocument::default();
-        base.render.frame_notes = true;
-        base.camera.projection = harmonigraph_scene::Projection::Orthographic;
-        let mut static_look = base.clone();
-        let mut moving_look = base;
-        assert!(apply_lattice(&mut static_take, [1000, 1000], 0.0, 1.0, &mut static_look));
-        assert!(apply_lattice(&mut moving_take, [1000, 1000], 0.0, 1.0, &mut moving_look));
-        assert!(
-            moving_look.camera.distance > static_look.camera.distance + 1.0,
-            "moving pitch 0.7 -> 0.0 must pull further back: {} vs {}",
-            moving_look.camera.distance,
-            static_look.camera.distance
-        );
     }
 }
