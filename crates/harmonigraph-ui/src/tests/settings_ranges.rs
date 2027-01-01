@@ -621,12 +621,10 @@ const EXEMPT: &[(&[&str], Held, &str)] = &[
             "appearance.spectrum.atmosphere.stars.star_spacing_ratio",
             "appearance.spectrum.atmosphere.stars.star_speed",
             "appearance.spectrum.atmosphere.stars.star_solid",
-            "appearance.view.atmosphere.stars.star_size[4]",
         ],
         Held::Elsewhere,
         "the Stars editor's Per layer plot shows one property at a time, chosen in \
-         egui's memory, and opens on Size; and a layer past the lattice's four fresh \
-         layers has no handle",
+         egui's memory, and opens on Size",
     ),
     (
         &[

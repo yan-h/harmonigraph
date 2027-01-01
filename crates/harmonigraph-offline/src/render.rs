@@ -1140,8 +1140,8 @@ mod tests {
                 a.cloud_depth = 0.0;
             }
             // A blur wide on both axes and spread into the dark, so the pane
-            // is mostly lit (see the assert below); the fresh sharp field
-            // leaves half of it on black.
+            // is mostly lit (see the assert below); a sharp field leaves
+            // half of it on black.
             a.pitch_softness = 35.0;
             a.time_softness = 120.0;
             // Fast enough that a second of render carries the field a visible

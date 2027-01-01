@@ -1854,7 +1854,8 @@ mod tests {
     fn a_release_and_repress_carry_pose_at_event_time_across_frame_cadences() {
         let view = ViewConfig { fade_shape: 0.0, mark_delay: 0.0, ..view() };
         let mut view = view.clone();
-        view.note_animation.stagger_spread = NoteAnimationConfig::default().stagger_spread;
+        // The spread the presence below was worked out at.
+        view.note_animation.stagger_spread = 0.602_636_7;
         let mut snapshots = Vec::new();
         for detailed in [false, true] {
             let mut tracker = NoteTracker::new();

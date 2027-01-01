@@ -60,8 +60,8 @@ That `impl Default` is also every field's serde fallback (the `persistence-contr
 - A saved blob MISSING a
 key therefore picks the new value up, so "restyle the fresh view" and "restyle an under-specified saved view" are the same edit.
 That is the intended trade, not an accident.
-- Camera zoom, `layout` and `prefs.folded_sections` are navigation state, deliberately not baked into
-defaults.
+- The camera's position, zoom and orbit, the lattice centre (`center_*`), the analyzer's pitch range (`low_midi`/`high_midi`),
+`layout` and `prefs.folded_sections` are navigation state, deliberately not baked into defaults.
 - A capture moves no golden frame:
 all three sets draw from the pinned `crates/harmonigraph-golden/look.ron`, not from these defaults,
 and `the_pinned_look_pins_every_drawn_field` keeps every saved field a frame reads pinned there.

@@ -381,7 +381,8 @@ impl Default for EditorPrefs {
             show_perf_detail: false,
             spiral: Default::default(),
             harmony: Default::default(),
-            clear_on_record: false,
+            // As Yan keeps it (captured from the DAW on 2026-12-31).
+            clear_on_record: true,
         }
     }
 }

@@ -1021,6 +1021,7 @@ mod tests {
         base.render.frame.aspect_h = 9;
         base.render.frame.split = 0.5;
         base.spectrum.roll_fraction = 0.5;
+        base.render.hide_db_numbers = false;
 
         let write_take = |path: &std::path::Path, distance: f32| {
             let lines = [

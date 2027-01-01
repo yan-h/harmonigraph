@@ -790,24 +790,25 @@ impl Default for ShadowSettings {
     /// a group PRESENT with one field missing fills that field from
     /// [`ShadowStyle::default`] instead, which is written out there.
     ///
-    /// The picture captured from the DAW on 2026-10-07.
+    /// The picture captured from the DAW on 2026-12-31.
     fn default() -> ShadowSettings {
         ShadowSettings {
-            // Shallow: the node's rings and marks stand in a shadow that stays light.
-            lattice_geometry: ShadowStyle { width: 0.568_847_66, spread: 0.0, depth: 0.284_129_17 },
+            // Wide and shallow: the node's rings and marks stand in a broad
+            // shadow that stays light.
+            lattice_geometry: ShadowStyle {
+                width: 0.832_587_7,
+                spread: 0.062_359_527,
+                depth: 0.227_815_96,
+            },
             // A light, slightly spread shadow under the lattice's notation.
             lattice_text: ShadowStyle {
-                width: 0.185_866_79,
+                width: 0.258_763_4,
                 spread: 0.129_441_13,
-                depth: 0.261_179_95,
+                depth: 0.180_271,
             },
-            // About two thirds deep, slightly spread, under the spectral pane's
-            // names and axis labels.
-            spectral_text: ShadowStyle {
-                width: 0.642_857_13,
-                spread: 0.135_809_54,
-                depth: 0.632_661,
-            },
+            // Nearly full depth and unspread, under the spectral pane's names
+            // and axis labels.
+            spectral_text: ShadowStyle { width: 0.642_857_13, spread: 0.0, depth: 0.962_187_95 },
         }
     }
 }

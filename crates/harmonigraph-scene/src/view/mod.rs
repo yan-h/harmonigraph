@@ -1575,13 +1575,13 @@ impl Default for ViewConfig {
             // marks rather than a solid annulus, and every layer keeps clear
             // space around it. (The backdrop that holds the whole ring's shape
             // behind them is fixed on.)
-            band_width: 0.137_923_06,
+            band_width: 0.158_344_39,
             // The stack sits about three quarters of the way out, leaving a broad
             // middle for the glow's field while the octave band reads as the
             // node's perimeter. Dialled to 0 the stack seats on the center and
             // its wedges close into pie slices, which is the same node read as
             // one solid measurement.
-            ring_inner: 0.762_950_96,
+            ring_inner: 0.752_655_57,
             // One gap on both axes: the radial padding is what puts the band at
             // its outer edge, and the same width cut angularly is the slicing
             // that reads as distinct marks.
@@ -1646,11 +1646,11 @@ impl Default for ViewConfig {
             fade_time: 0.339_419_16,
             note_animation: NoteAnimationConfig::default(),
             intensity: crate::IntensitySettings::default(),
-            note_bloom: 0.800_103_1,
-            // A hairline step past the band — about an eighth of the band's
+            note_bloom: 0.495_260_66,
+            // A hairline step past the band — under a quarter of the band's
             // own width, so a mark reads as its slice carrying on rather than
             // as a second ring around everything.
-            mark_thickness: 0.024_035_156,
+            mark_thickness: 0.034_972_608,
             // Just past a passing sixteenth (125ms at 120bpm), and well off
             // the bar's 0 floor: a mark outlives its key (see
             // `mark_delay`), and at 0 every momentary crowning fades its way
@@ -1666,14 +1666,14 @@ impl Default for ViewConfig {
             // About two thirds of each arm is taper, so the marker arrives at
             // a fine point rather than carrying its width to the tip.
             plus_taper: 0.202_866_32,
-            // A slight supersample, as captured from the DAW on 2026-10-07.
-            render_scale: 1.081_869_1,
+            // No supersample, as captured from the DAW on 2026-12-31.
+            render_scale: 1.0,
             // A reach spanning several lattice steps turns each node's light
-            // into a shared field, at a little under half strength as captured
-            // from the DAW on 2026-10-07.
-            glow_reach: 6.513_377,
+            // into a shared field, at a little over half strength as captured
+            // from the DAW on 2026-12-31.
+            glow_reach: 6.001_968_4,
             atmosphere: AtmosphereSettings::default(),
-            glow_strength: 0.438_755_4,
+            glow_strength: 0.570_992_95,
             glow_curve: GlowCurve::default(),
             // Three groups at three styles, which is the picture as captured
             // from the DAW: the numbers themselves live in `impl Default for
@@ -1683,27 +1683,26 @@ impl Default for ViewConfig {
             // A node in front hides all of what its field covers behind it,
             // whatever its visible shadow's Darkness.
             hide_behind: 1.0,
-            // About a third of the field, where the picture opened on the
+            // Two fifths of the field, where the picture opened on the
             // whole of it: a sounding slice is pulled back out of its own halo
             // and reads as ink rather than as light, while the resting grey
             // around it still wears what it stands in. That is exactly what
             // the bar is for, and the fresh view now uses it.
-            glow_wash: 0.338_466_02,
+            glow_wash: 0.395_398_86,
             // Two thirds of the way round: an octave's arc is softened well
             // into its neighbours rather than cut against them, which is what
             // turns the overlapping fields of a chord into one light instead
             // of a stack of coloured rings.
             glow_blend: 0.669_761_9,
-            // A touch of per-channel screen accumulation over the fixed peak,
-            // as captured from the DAW on 2026-10-07: with the blend above
-            // already carrying a chord's halos into one light, more than this
-            // adds brightness where they meet.
-            glow_accumulation: 0.165_402_4,
+            // The fixed peak alone, as captured from the DAW on 2026-12-31:
+            // the blend above already carries a chord's halos into one light,
+            // and accumulation adds brightness where they meet.
+            glow_accumulation: 0.0,
             // Slow and fluid, which is what the pair is for: a light that
-            // arrives inside two thirds of a second and takes a couple of seconds
+            // arrives in under a third of a second and takes a couple of seconds
             // to leave, so a halo trails the notes that lit it instead of
             // stepping with them.
-            glow_attack: 0.657_963_7,
+            glow_attack: 0.3,
             glow_release: 2.5,
         }
     }

@@ -744,26 +744,26 @@ fn a_stars_resolution_change_carries_the_atlas() {
     }
 }
 
-/// The fresh Watercolor under the fresh colour response (Pickup 0.20 s,
-/// Release 0.21 s), with its tide line off.
+/// The Watercolor captured on 2026-10-07 under its colour response (Pickup
+/// 0.20 s, Release 0.21 s), with its tide line off.
 ///
 /// The history's grid is the pane's pixels, and no tone target is allocated.
 /// It is a response in
 /// time rather than a look: held still, the picture settles on the frame drawn
 /// with no history, and sound that stops fades over Release instead of at
 /// once. Still, because under drift a history trails its colour about
-/// `Release × speed` behind the texture by design (measured at the fresh
+/// `Release × speed` behind the texture by design (measured at that look's
 /// drift: a mean of 3.7/255, a quarter of this fixture's pixels past 8).
 ///
 /// Measured held still: a mean of 0.11/255, 0.1% of pixels past 8.
 ///
-/// The fresh `Edge pooling` of 4 is held at 0 because its tide line is the
+/// That look's `Edge pooling` of 4 is held at 0 because its tide line is the
 /// sharpest thing in the wash, and the history's resampled lattice softens it
 /// in the same way: with it on, held still measured 2.0/255 and 11%, growing
 /// with the pool's strength and hardness. The history keeps the pool itself (its frame stands 7.8/255
 /// from a pool-free one, as the immediate frame does).
 #[test]
-fn fresh_colour_memory_under_watercolor_settles_then_fades() {
+fn colour_memory_under_watercolor_settles_then_fades() {
     use crate::spectrogram::tests::{frame_with, relay_quad};
     let Some((device, queue)) = headless_device() else { return };
     const PANE: u32 = 384;
@@ -786,9 +786,22 @@ fn fresh_colour_memory_under_watercolor_settles_then_fades() {
         cb.read.rows = PANE;
         let a = cb.atmosphere.as_mut().unwrap();
         a.region = cb.rect;
-        a.settings =
-            harmonigraph_scene::SpectralAtmosphere { wash_pool: 0.0, ..Default::default() };
-        assert_eq!(a.settings.cloud_style, style, "the fresh cloud is not {style:?}");
+        a.settings = harmonigraph_scene::SpectralAtmosphere {
+            cloud_style: style,
+            pitch_softness: 0.0,
+            color_pickup: 0.197_773_75,
+            color_release: 0.207_913_31,
+            cloud_speed: 2.711_340_4,
+            cloud_direction: 187.846_47,
+            wash_pool: 0.0,
+            material_settings: harmonigraph_scene::MaterialSettings {
+                wash_size: 0.163_324_39,
+                wash_refract: 1.0,
+                wash_layers: 0.484_902_4,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         let fresh = CallbackResources::default;
         let alone = |cb: &mut SpectrogramCallback,
                      turn: fn(&mut harmonigraph_scene::SpectralAtmosphere)| {

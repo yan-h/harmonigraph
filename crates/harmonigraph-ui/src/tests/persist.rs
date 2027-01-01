@@ -737,11 +737,11 @@ fn spectrum_config_round_trips_through_persist() {
 ///
 /// A camera preset is one too, for another reason: a fresh save holds none, so
 /// its keys have no fresh value to come back at but their type's default.
-fn nested_defaults() -> [(&'static str, String, &'static str); 11] {
+fn nested_defaults() -> [(&'static str, String, &'static str); 8] {
     fn bare<T: Default + serde::Serialize>() -> String {
         ron::to_string(&T::default()).expect("a default serializes")
     }
-    use harmonigraph_scene::{Gradient, MaterialSettings, ShadowStyle, StarSettings};
+    use harmonigraph_scene::{Gradient, ShadowStyle, StarSettings};
     let shadow =
         "each Shadow group is tuned apart from the bare `ShadowStyle` (its `impl Default`)";
     [
@@ -759,21 +759,6 @@ fn nested_defaults() -> [(&'static str, String, &'static str); 11] {
             "appearance.spectrum.spectrogram_gradient",
             bare::<Gradient>(),
             "the heatmap's gradient and its bend are tuned",
-        ),
-        (
-            "appearance.view.atmosphere.material_settings",
-            bare::<MaterialSettings>(),
-            "the lattice glow's captured Watercolor",
-        ),
-        (
-            "appearance.view.atmosphere.stars",
-            bare::<StarSettings>(),
-            "the lattice's captured stars, four layers of five",
-        ),
-        (
-            "appearance.spectrum.atmosphere.material_settings",
-            bare::<MaterialSettings>(),
-            "the spectrogram's captured texture",
         ),
         (
             "appearance.spectrum.atmosphere.stars",
@@ -1180,7 +1165,7 @@ fn every_editor_preference_round_trips() {
     *show_perf_detail = true;
     *spiral = crate::panes::spiral::SpiralView { zoom: 2.75, look: glam::vec2(0.4, -0.6) };
     *harmony = crate::panes::spectral::tape::HarmonyRow { show: false, detail: 0.8, span: 2.0 };
-    *clear_on_record = true;
+    *clear_on_record = false;
     let dialled = ron::to_string(&state.workspace.interaction.prefs).unwrap();
     let fresh_pairs = top_level_pairs(&ron::to_string(&crate::EditorPrefs::default()).unwrap());
     for pair in top_level_pairs(&dialled) {

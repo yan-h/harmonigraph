@@ -255,7 +255,7 @@ fn changing_the_estimator_preserves_history_and_the_source_hop_grid() {
                 spectrum.apply(delivery, config)
             });
         };
-    let config = SpectrumConfig::default();
+    let config = SpectrumConfig { window: SpectrumWindow::Fast, ..Default::default() };
     let initial = 9007; // Filled, and deliberately between hop boundaries.
     feed(&mut spectrum, &mut analysis, &vec![0.2; initial], &config);
     let columns = spectrum.columns_taken();
@@ -638,7 +638,8 @@ fn a_run_cut_into_any_chunks_makes_the_same_columns() {
             [x, -x]
         })
         .collect();
-    let cfg = SpectrumConfig::default();
+    // Fast, whose frame the samples fill at 192 kHz too.
+    let cfg = SpectrumConfig { window: SpectrumWindow::Fast, ..Default::default() };
     // Feed one call's worth, and say what it made, as `(time, power)`.
     let feed =
         |spectrum: &mut AudioSpectrum, analysis: &mut SpectrumAnalysis, input, sr, origin| {

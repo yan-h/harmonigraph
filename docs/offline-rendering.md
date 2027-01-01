@@ -370,7 +370,7 @@ the gap between it and the total is setup plus the encoder's backlog after the l
 
 ### Archive copy
 
-With the appearance's **Archive copy** on, a video export also writes `<name>-archive.mp4` beside it:
+With the appearance's **Archive copy** on, as it is fresh, a video export also writes `<name>-archive.mp4` beside it:
 the finished video re-encoded to AV1 (SVT-AV1, preset 6, CRF 28) with its soundtrack copied as it is.
 At 2560x1440@60 it is about a fourteenth of the video's size, and it encodes at about 0.6 s per second of video, after the video and on the same progress bar.
 It is for keeping once the video is uploaded, not for uploading:

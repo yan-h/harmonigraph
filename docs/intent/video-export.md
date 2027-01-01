@@ -111,3 +111,8 @@ Yan took the recommendations made after the audit was checked against the code (
 - **Hide dB numbers** in Video → Render (`RenderConfig::hide_db_numbers`, off fresh, composition choice) hides the Analyzer's dB level numbers while keeping its dB grid lines, in both the Video preview and exported videos; the docked live Analyzer always shows them. Yan, 2026-12-17.
 - **Auto-frame on export** beside manual **Frame notes** in Video → Frame (`RenderConfig::frame_notes`, off fresh, composition choice) fits camera pan, zoom and the lattice/analyzer split over every shown note in the take under each moment's recorded tuning, overriding recorded camera pan and zoom while keeping yaw, pitch and projection; the Video preview keeps showing the dialled framing. Intended for static Cabinet takes with no camera panning or orbit movement: notes are resolved once against the opening camera's `±12 fifths × ±20 thirds` naming reach and fitted at the opening angle alone. Yan, 2026-12-17.
 - **Clear on record** beside **Clear display history** in Video → Record (`EditorPrefs::clear_on_record`, off fresh, editor-only) automatically runs Clear display history when arming Record take (keeping held notes, matching Clear display history); exports themselves always start from an empty picture either way. Yan, 2026-12-17.
+
+## 2026-12-31 (defaults captured from the haze project)
+
+- The fresh look and video settings match what Yan used on `2026-12-31_haze`, tuning, navigation and MIDI note intensity left out. Three fresh values recorded above change with it: **Archive copy**, **Hide dB numbers** and **Clear on record** are on (were off). Yan, 2026-12-31.
+- **Encoder** stays Hardware fresh, though that project exported through x264. Yan, 2027-01-01.
