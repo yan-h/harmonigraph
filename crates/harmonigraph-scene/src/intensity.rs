@@ -87,14 +87,14 @@ pub struct IntensitySettings {
 impl Default for IntensitySettings {
     fn default() -> Self {
         Self {
-            // No source routed: every note drawn at full opacity and 0.989 of
-            // a reference width, as captured from the DAW on 2026-10-07.
-            velocity: IntensitySource::default(),
-            gain: IntensitySource::default(),
+            // Velocity and gain both raise opacity from a faint rest, at one
+            // reference width, as captured from the DAW on 2026-12-31.
+            velocity: IntensitySource { opacity: Some(0.606_835_6), thickness: None },
+            gain: IntensitySource { opacity: Some(0.511_064_47), thickness: None },
             pressure: IntensitySource::default(),
             timbre: IntensitySource::default(),
-            opacity_rest: 1.0,
-            thickness_base: 0.989_259_2,
+            opacity_rest: 0.302_850_54,
+            thickness_base: 1.0,
             thickness_max: 2.0,
         }
     }
@@ -255,19 +255,18 @@ mod tests {
         source
     }
 
-    /// Fresh, no source is routed: every note draws fully opaque at the
-    /// captured width of just under one note, whatever its velocity or gain,
-    /// including the unity gain a host sends for a note with no gain lane.
+    /// With no source routed every note draws at the bases, whatever its
+    /// velocity or gain, including the unity gain a host sends for a note with
+    /// no gain lane.
     #[test]
-    fn fresh_settings_draw_every_note_fully_opaque_at_one_shared_width() {
-        let fresh = IntensitySettings::default();
-        assert!(!fresh.routes_to(IntensityTarget::Opacity), "{fresh:?}");
-        assert!(!fresh.routes_to(IntensityTarget::Thickness), "{fresh:?}");
-        assert!((fresh.thickness_base - 0.99).abs() < 0.01, "{fresh:?}");
-        let expected = IntensityReading { opacity: 1.0, thickness: fresh.thickness_base };
+    fn unrouted_settings_draw_every_note_at_one_shared_opacity_and_width() {
+        let unrouted = IntensitySettings { thickness_base: 0.9, ..IntensitySettings::unrouted() };
+        assert!(!unrouted.routes_to(IntensityTarget::Opacity), "{unrouted:?}");
+        assert!(!unrouted.routes_to(IntensityTarget::Thickness), "{unrouted:?}");
+        let expected = IntensityReading { opacity: 1.0, thickness: 0.9 };
         for velocity in [0.0, 40.0 / 127.0, 1.0] {
             for expressions in [Expressions::NEUTRAL, gain(0.0), gain(2.0)] {
-                assert_eq!(fresh.read(velocity, expressions), expected);
+                assert_eq!(unrouted.read(velocity, expressions), expected);
             }
         }
     }

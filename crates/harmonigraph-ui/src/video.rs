@@ -275,19 +275,21 @@ impl Default for RenderConfig {
             // Off: opt-in so hand-framed cameras and pan/zoom automation stay
             // untouched unless asked for.
             frame_notes: false,
-            // Off: show dB numbers by default so existing exports keep them
-            // unless opted out.
-            hide_db_numbers: false,
+            // On, as captured from the DAW on 2026-12-31: a video keeps the
+            // grid lines without their numbers.
+            hide_db_numbers: true,
             frame: RenderFrame::default(),
             // 1440 on the short edge — 2560x1440 at the default 16:9 frame,
             // as captured from the DAW on 2026-10-07.
             short_edge: 1440,
             tail: 0.0,
-            // VideoToolbox: the same picture about a third faster than x264
-            // at 1440p, for a larger file (see [`VideoEncoder`]).
-            encoder: VideoEncoder::Hardware,
-            // Off: the copy roughly doubles an export's wait.
-            archive: false,
+            // x264, as captured from the DAW on 2026-12-31: tuned for the
+            // spectrogram's grain, and slower than VideoToolbox (see
+            // [`VideoEncoder`]).
+            encoder: VideoEncoder::X264,
+            // On, as captured with it: the copy is what is kept once the video
+            // is uploaded, for a longer wait.
+            archive: true,
         }
     }
 }
@@ -506,13 +508,13 @@ impl Default for RenderFrame {
         RenderFrame {
             aspect_w: 16,
             aspect_h: 9,
-            // Over a third of the frame to the lattice, on the right, the
+            // Over a quarter of the frame to the lattice, on the right, the
             // rest to the spectral pane — as captured from the DAW on
-            // 2026-10-07. The two are not competing for the same job: the
+            // 2026-12-31. The two are not competing for the same job: the
             // lattice reads at whatever size it is given (it is a handful of
             // nodes, and the camera frames them), while the spectrogram's width
             // IS its time axis, so width buys it seconds on screen.
-            split: 0.363_348_75,
+            split: 0.272_083_04,
             lattice: LatticeSide::Right,
         }
     }

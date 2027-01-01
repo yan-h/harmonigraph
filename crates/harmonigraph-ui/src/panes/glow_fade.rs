@@ -355,12 +355,13 @@ mod tests {
         state
     }
 
-    /// Velocity to Opacity over a rest of about a third, as the routes stood
-    /// fresh until #1475: so a soft note's slots light short of full.
+    /// Velocity alone to Opacity over a rest of about a third, so a soft note's
+    /// slots light short of full: the fresh gain route would fill them.
     fn routed() -> harmonigraph_scene::IntensitySettings {
         use harmonigraph_scene::IntensitySource;
         harmonigraph_scene::IntensitySettings {
             velocity: IntensitySource { opacity: Some(0.6), thickness: None },
+            gain: IntensitySource::default(),
             opacity_rest: 0.3,
             ..harmonigraph_scene::IntensitySettings::default()
         }

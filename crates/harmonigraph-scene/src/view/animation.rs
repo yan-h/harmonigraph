@@ -28,7 +28,7 @@ pub struct NoteAnimationConfig {
 }
 impl Default for NoteAnimationConfig {
     fn default() -> Self {
-        Self { stagger_spread: 0.602_636_7, radial_start: -0.034_186_72, fade_out_delay: 0.0 }
+        Self { stagger_spread: 0.538_799_94, radial_start: -0.057_507_753, fade_out_delay: 0.0 }
     }
 }
 impl NoteAnimationConfig {

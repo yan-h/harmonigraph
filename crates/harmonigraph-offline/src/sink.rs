@@ -916,7 +916,7 @@ mod tests {
     }
 
     /// The encoders the real-encoder tests run through. x264 anywhere ffmpeg
-    /// has it; VideoToolbox, the fresh Video pane's encoder (#1475), on Apple
+    /// has it; VideoToolbox, the Video pane's Hardware, on Apple
     /// Silicon, where an export that cannot open it is a failure and not a
     /// skip. The Video pane's hover says Hardware needs Apple Silicon.
     fn real_encoders() -> &'static [VideoEncoder] {

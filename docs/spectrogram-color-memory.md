@@ -2,7 +2,7 @@
 
 Color pickup and Color release are shared by Stars, Watercolor and Scales.
 Prototype B used pickup 0.08 seconds and release 0.6 seconds;
-the fresh values, captured from the DAW (#1475), are pickup 0.198 seconds and release 0.208 seconds.
+the fresh values, captured from the DAW on 2026-12-31, are pickup 0.044 seconds and release 0.712 seconds.
 Both bars run from zero to five seconds and specify exponential time constants:
 after one time constant, about 37% of the previous value remains.
 Both zero restores the original immediate rendering path and releases the history textures.

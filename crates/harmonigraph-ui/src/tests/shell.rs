@@ -490,6 +490,8 @@ fn flowing_silence_idles_once_the_last_sound_has_left_the_span() {
     state.picture.appearance.spectrum.roll_seconds = span as f32;
     assert!(state.picture.appearance.spectrum.show_spectrogram, "the heatmap is drawn");
     let atmosphere = &mut state.picture.appearance.spectrum.atmosphere;
+    // Stars twinkle, which asks for every frame whatever the sound does.
+    atmosphere.cloud_style = harmonigraph_scene::CloudStyle::Watercolor;
     atmosphere.time_softness = 500.0;
     atmosphere.color_release = 0.6;
     assert!(atmosphere.color_release > atmosphere.color_pickup, "release outlasts pickup");
@@ -597,6 +599,8 @@ fn the_heatmap_paces_its_scroll_and_drift_and_not_fresh_audio_or_stars() {
         spectrum.roll_seconds = 100.0;
         // The history takes the whole pane, so the curve draws nothing.
         spectrum.roll_fraction = 1.0;
+        // A frame short enough to fill within the 20 steps skipped below.
+        spectrum.window = crate::SpectrumWindow::Fast;
         let atmosphere = &mut spectrum.atmosphere;
         (atmosphere.cloud_speed, atmosphere.cloud_style) = (speed, style);
         assert!(atmosphere.effects().cloud, "the cloud is drawn");

@@ -886,7 +886,7 @@ const DEFAULT_ANALYZER_CEILING_DB: f32 = -18.606_335;
 /// The top of the heatmap's own colour window.
 /// Kept separate from the analyzer ceiling because both were dialled to their
 /// own values in the live capture.
-const DEFAULT_VOLUME_CEILING_DB: f32 = -35.144_592;
+const DEFAULT_VOLUME_CEILING_DB: f32 = -28.842_316;
 
 /// The tilt settings offered, per analyzer convention (-1.5 dB/oct
 /// increments; see [`SpectrumConfig::tilt`]).
@@ -905,7 +905,7 @@ impl Default for SpectrumConfig {
     fn default() -> Self {
         SpectrumConfig {
             orientation: SpectralOrientation::Right,
-            window: SpectrumWindow::Fast,
+            window: SpectrumWindow::Balanced,
             // The analyzer's level window as captured from the DAW on
             // 2026-09-10. Its floor and ceiling are independent of the
             // heatmap's colour window below.
@@ -913,11 +913,11 @@ impl Default for SpectrumConfig {
             ceiling_db: DEFAULT_ANALYZER_CEILING_DB,
             // Meter ballistics: quick enough up that a note's arrival is not
             // behind the ear, slow enough down that the estimator's own noise
-            // wobbling between columns does not draw. Under a tenth of a
-            // second up, as captured from the DAW on 2026-10-07, smooths an
-            // arrival without trailing it; 150 ms is most of a second of
-            // visible decay without holding a chord that has left.
-            attack: 0.086_588_67,
+            // wobbling between columns does not draw. 10 ms up, as captured
+            // from the DAW on 2026-12-31, is all but at once; 150 ms is most
+            // of a second of visible decay without holding a chord that has
+            // left.
+            attack: 0.01,
             release: 0.150,
             // The slope that flattens typical musical material — what the
             // analyzer is looked at through nearly all the time, so it is
@@ -928,24 +928,24 @@ impl Default for SpectrumConfig {
             // Bright levels wear their own color; dark ones are lifted only a
             // little toward a pastel of theirs, so quiet contours stay visible
             // without competing with the loud ones.
-            keyline_lift: 0.422_058_7,
+            keyline_lift: 0.230_529_95,
             atmosphere: harmonigraph_scene::SpectralAtmosphere::default(),
             // The analyzer range captured from the DAW on 2026-09-13.
             low_midi: 41.322_09,
             high_midi: 131.344_91,
             show_roll: true,
             // Most of the pane to the roll, as captured from the DAW on
-            // 2026-10-07; the analyzer's own display keeps the rest.
-            roll_fraction: 0.806_582_03,
-            // Nearly three minutes of history, as captured from the DAW on
-            // 2026-10-07: most of a song on screen at once.
-            roll_seconds: 163.330_38,
-            // About half a semitone: a note is a line through the spectrogram
+            // 2026-12-31; the analyzer's own display keeps the rest.
+            roll_fraction: 0.802_623_75,
+            // Just over two minutes of history, as captured from the DAW on
+            // 2026-12-31: most of a song on screen at once.
+            roll_seconds: 127.567_93,
+            // Under a third of a semitone: a note is a line through the spectrogram
             // at its own pitch, not a slab over it, and a gap as wide as the
             // line still separates two neighbouring keys, which is what makes
             // the roll readable when the pitch range is zoomed out over the
             // whole spectrum.
-            roll_thickness: 0.551_037_2,
+            roll_thickness: 0.3,
             // Picked off contact sheets (S4, rounds R7-R8, 2026-10-20) and then
             // the dials (#1528): the whole backdrop cut at the edge, fading out
             // over 15 points, filled with each note's own hue at W8's deep haze
@@ -993,7 +993,7 @@ impl Default for SpectrumConfig {
                     chroma: false,
                 },
             },
-            volume_floor_db: -68.137_18,
+            volume_floor_db: -64.853_1,
             volume_ceiling_db: DEFAULT_VOLUME_CEILING_DB,
         }
     }

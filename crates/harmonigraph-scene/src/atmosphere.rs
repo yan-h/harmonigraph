@@ -560,9 +560,9 @@ pub struct StarSettings {
 impl Default for StarSettings {
     fn default() -> Self {
         Self {
-            // Yan's Stars controls captured from the DAW on 2026-09-26: the
-            // lattice's, under its own overrides. The spectrogram draws its
-            // 2026-10-07 capture (#1475), retuned since (#1624, #1627).
+            // Yan's Stars controls captured from the DAW on 2026-09-26, which
+            // the lattice draws as they are. The spectrogram lays its own
+            // capture over them.
             star_randomness: 0.080912866,
             // The old shared dial's size spread at its fresh value, anchored
             // at the top: the same smallest-to-largest ratio, now 0.47..1
@@ -687,59 +687,34 @@ impl SpectralEffects {
 impl Default for SpectralAtmosphere {
     fn default() -> Self {
         Self {
-            // The Watercolor look captured from the DAW on 2026-10-07: a sharp
-            // field with no pitch or time blur under a wash pooled at full
-            // strength, with the Scales and Stars controls below riding inert
-            // at their captured values.
-            pitch_softness: 0.0,
+            // The Stars look captured from the DAW on 2026-12-31: a field
+            // softened in pitch and sharp in time, with the Scales and
+            // Watercolor controls below riding inert at their captured values.
+            pitch_softness: 6.726_529_6,
             time_softness: 0.0,
             // One texel a slab: Yan judged it live at a 600 s Span (2026-09-20),
             // where it takes the pane from about 100 fps back to 144 and reads
             // the same. It binds only where the pane is finer than the data.
             blur_time_step: 1.0,
             cloud_depth: 1.0,
-            color_pickup: 0.197_773_75,
-            color_release: 0.207_913_31,
-            cloud_speed: 2.711_340_4,
-            cloud_direction: 187.846_47,
-            wash_pool: 4.0,
+            color_pickup: 0.043_984_346,
+            color_release: 0.711_714_74,
+            cloud_speed: 4.242_738_7,
+            cloud_direction: 174.0,
+            wash_pool: 0.0,
             wash_pool_width: 0.55,
-            wash_pool_softness: 0.535_810_05,
-            cloud_style: CloudStyle::Watercolor,
-            material_settings: MaterialSettings {
-                velvet_size: 0.0625,
-                velvet_variety: 1.0,
-                velvet_edge: 0.646_271_65,
-                velvet_irregularity: 1.0,
-                velvet_square: 0.222_504_93,
-                velvet_tilt: 0.0,
-                wash_size: 0.163_324_39,
-                wash_refract: 1.0,
-                wash_layers: 0.484_902_4,
-                ..MaterialSettings::default()
-            },
-            // Large far stars thinning to small near ones, the far three
-            // layers packed at the spacing floor.
+            wash_pool_softness: 0.75,
+            cloud_style: CloudStyle::Stars,
+            material_settings: MaterialSettings::default(),
+            // Small stars at every depth, packed close to the spacing floor.
             stars: StarSettings {
-                star_randomness: 0.136_416_58,
-                star_size_variation: 0.101_771_27,
-                star_jitter: 1.0,
-                star_spacing_ratio: [
-                    0.416_666_66,
-                    0.416_666_66,
-                    0.416_666_66,
-                    0.673_546_14,
-                    2.391_195_3,
-                ],
-                star_size: [7.680_750_4, 6.114_797, 4.190_219, 3.112_796_5, 2.220_784_4],
-                // 1.5x the scroll at the back, with the captured parallax.
-                star_speed: [1.5, 1.506_86, 1.562_16, 1.725_64, 2.063_22],
-                star_lifetime: 0.984_566_4,
-                // The captured layers ran from steady at the back to a full
-                // twinkle at the front; one dial for them all keeps the back
-                // three, packed at the spacing floor, close to steady.
-                star_twinkle_dip: 0.3,
-                star_glow_falloff: 0.680_821_24,
+                star_randomness: 0.127_128_96,
+                star_spacing_ratio: [0.4777658, 0.4772553, 0.47202224, 0.45446813, 0.4166667],
+                star_size: [4.518708, 1.419572, 3.0822904, 0.8933355, 2.6615639],
+                star_speed: [1.286202, 1.2903315, 1.3236171, 1.4220198, 1.6252159],
+                star_lifetime: 2.005_297_2,
+                star_solid: [0.335829, 0.31603637, 0.2383587, 0.08815402, 0.14832899],
+                star_glow_falloff: 0.405_245_33,
                 ..StarSettings::default()
             },
         }
@@ -892,39 +867,17 @@ impl Default for AtmosphereSettings {
     fn default() -> Self {
         Self {
             // A Watercolor glow at full material, as captured from the DAW on
-            // 2026-10-07.
+            // 2026-12-31, when its material and its inert Stars both stood at
+            // their types' own defaults.
             material_style: LatticeMaterial::Watercolor,
             material_amount: 1.0,
-            material_settings: MaterialSettings {
-                wash_size: 1.459_047_9,
-                wash_refract: 0.640_725_85,
-                wash_layers: 0.581_831_34,
-                wash_randomness: 0.384_269_62,
-                ..MaterialSettings::default()
-            },
-            // The type's own layers 1, 2, 4 and 5, which the even spread
-            // of four over five drew until four layers drew the first four
-            // (#1635 Stars Q1). The fifth keeps the type's front.
-            stars: {
-                let every = StarSettings::default();
-                let four = |v: [f32; crate::star_plan::STAR_DEPTHS]| [v[0], v[1], v[3], v[4], v[4]];
-                StarSettings {
-                    star_randomness: 0.086_385_85,
-                    star_jitter: 1.0,
-                    star_layers: 4,
-                    star_spacing_ratio: four(every.star_spacing_ratio),
-                    star_size: four(every.star_size),
-                    star_speed: four(every.star_speed),
-                    star_solid: four(every.star_solid),
-                    star_glow_falloff: 0.624_109_57,
-                    ..every
-                }
-            },
-            material_speed: 3.136_019_5,
-            material_direction: 203.0,
-            texture_depth: 0.104_140_51,
-            texture_scale: 0.239_558_98,
-            texture_speed: 5.970_565,
+            material_settings: MaterialSettings::default(),
+            stars: StarSettings::default(),
+            material_speed: 4.242_738_7,
+            material_direction: 174.0,
+            texture_depth: 0.134_627_85,
+            texture_scale: 0.840_435_3,
+            texture_speed: 6.077_757_4,
             breath_amount: 0.429_406_55,
             breath_speed: 1.813_457_6,
         }

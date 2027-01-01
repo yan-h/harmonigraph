@@ -30,7 +30,7 @@ half-float intermediate storage and filtering can round the output by one channe
 
 Scale relief was removed because it only changed lighting.
 Edge pooling was removed with it and came back in #1335 as the one tone adjustment:
-it darkens each glob's edge above 0% and lightens it below, before the palette lookup, and is 400% fresh.
+it darkens each glob's edge above 0% and lightens it below, before the palette lookup, and is 0% fresh.
 Scale relief's old saved key is ignored;
 other saved appearance settings remain readable.
 The level contours that once quantized the refracted picture were removed in turn;

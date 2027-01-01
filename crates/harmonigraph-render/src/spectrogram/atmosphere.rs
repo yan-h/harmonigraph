@@ -2487,9 +2487,12 @@ mod tests {
             let later = at(direction, 1.0, 25.0);
             [apart(later[0], phase[0]), apart(later[1], phase[1])]
         };
+        // Each offset is an f32 wrapped on the repeat, so a difference of two
+        // carries an ulp at the repeat's size.
+        let ulp = repeat * f32::EPSILON;
         let close = |got: [f32; 2], want: [f32; 2]| {
-            assert!((got[0] - want[0]).abs() < 1e-5, "x: {got:?} != {want:?}");
-            assert!((got[1] - want[1]).abs() < 1e-5, "y: {got:?} != {want:?}");
+            assert!((got[0] - want[0]).abs() < ulp, "x: {got:?} != {want:?}");
+            assert!((got[1] - want[1]).abs() < ulp, "y: {got:?} != {want:?}");
         };
         let cells = super::material_cells(Default::default()) as f32;
         let step = 25.0 * 0.047_169_905 * cells;
