@@ -240,8 +240,8 @@ and `--tail` overrides it.
 
 **Encoder**, under Render, picks the H.264 encoder ffmpeg runs, read the same way and overridden by `--encoder x264|hardware`.
 The picture is the same either way.
-**x264**, the fresh choice, encodes at `--crf` (10) with grain tuning, which keeps the spectrogram's noise floor from flickering at each keyframe.
-**Hardware** is the Mac's VideoToolbox encoder at constant quality 88 on its 0-100 scale (#1561),
+**x264** encodes at `--crf` (10) with grain tuning, which keeps the spectrogram's noise floor from flickering at each keyframe.
+**Hardware**, the fresh choice (#1475), is the Mac's VideoToolbox encoder at constant quality 88 on its 0-100 scale (#1561),
 with no B-frames and no grain tuning.
 It replaced a bitrate scaled to the frame, 60 Mb/s at 1440p60, which it matches in SSIM for a file a fifth smaller.
 A machine with no hardware encoder fails the export and says so rather than falling back to Apple's slower software encoder,
@@ -308,7 +308,7 @@ The flags worth knowing (`--help` lists them all):
 | `--fps` | default 60 |
 | `--lead` | extra empty frame before the recording starts; default 0 |
 | `--start` / `--end` / `--tail` | trim; `--start` is an absolute song position, `--tail` the run-out after the last note, the appearance's **Tail** by default |
-| `--encoder` | `x264` or `hardware` — the appearance's **Encoder**, x264 fresh; `--crf` applies to x264 only |
+| `--encoder` | `x264` or `hardware` — the appearance's **Encoder**, Hardware fresh; `--crf` applies to x264 only |
 | `--appearance` | use a different look than the one in the take |
 
 ### Where the video starts

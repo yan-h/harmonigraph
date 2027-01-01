@@ -114,4 +114,5 @@ Yan took the recommendations made after the audit was checked against the code (
 
 ## 2026-12-31 (defaults captured from the haze project)
 
-- The fresh look and video settings match what Yan used on `2026-12-31_haze`, tuning left out. Four fresh values recorded above change with it: **Encoder** is x264 (was Hardware, #1475 and #1635 Video Q2), and **Archive copy**, **Hide dB numbers** and **Clear on record** are on (were off). Yan, 2026-12-31.
+- The fresh look and video settings match what Yan used on `2026-12-31_haze`, tuning, navigation and MIDI note intensity left out. Three fresh values recorded above change with it: **Archive copy**, **Hide dB numbers** and **Clear on record** are on (were off). Yan, 2026-12-31.
+- **Encoder** stays Hardware fresh, though that project exported through x264. Yan, 2027-01-01.

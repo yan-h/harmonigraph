@@ -737,14 +737,13 @@ fn spectrum_config_round_trips_through_persist() {
 ///
 /// A camera preset is one too, for another reason: a fresh save holds none, so
 /// its keys have no fresh value to come back at but their type's default.
-fn nested_defaults() -> [(&'static str, String, &'static str); 10] {
+fn nested_defaults() -> [(&'static str, String, &'static str); 8] {
     fn bare<T: Default + serde::Serialize>() -> String {
         ron::to_string(&T::default()).expect("a default serializes")
     }
-    use harmonigraph_scene::{Gradient, IntensitySource, ShadowStyle, StarSettings};
+    use harmonigraph_scene::{Gradient, ShadowStyle, StarSettings};
     let shadow =
         "each Shadow group is tuned apart from the bare `ShadowStyle` (its `impl Default`)";
-    let route = "routed to Opacity fresh, where a bare source routes to nothing";
     [
         (
             "layout.below",
@@ -761,8 +760,6 @@ fn nested_defaults() -> [(&'static str, String, &'static str); 10] {
             bare::<Gradient>(),
             "the heatmap's gradient and its bend are tuned",
         ),
-        ("appearance.view.intensity.velocity", bare::<IntensitySource>(), route),
-        ("appearance.view.intensity.gain", bare::<IntensitySource>(), route),
         (
             "appearance.spectrum.atmosphere.stars",
             bare::<StarSettings>(),

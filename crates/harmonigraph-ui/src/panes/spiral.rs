@@ -1497,7 +1497,6 @@ mod tests {
         let intensity = &mut state.appearance.view.intensity;
         intensity.opacity_rest = 0.0;
         intensity.velocity.opacity = Some(1.0);
-        intensity.gain.opacity = None;
         let spiral = Spiral::new(PANE, &state.appearance.spectrum);
         let lit = sounding(&spiral, &state, 0.1).0;
         let (marks, cuts) = dots(&spiral, &state, &lit);
@@ -1569,7 +1568,6 @@ mod tests {
             if !visible {
                 state.appearance.view.intensity.opacity_rest = 0.0;
                 state.appearance.view.intensity.velocity.opacity = None;
-                state.appearance.view.intensity.gain.opacity = None;
             }
             painted(&mut state, SpiralView::default(), 0.1)
                 .iter()

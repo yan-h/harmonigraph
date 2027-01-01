@@ -283,12 +283,11 @@ impl Default for RenderConfig {
             // as captured from the DAW on 2026-10-07.
             short_edge: 1440,
             tail: 0.0,
-            // x264, as captured from the DAW on 2026-12-31: tuned for the
-            // spectrogram's grain, and slower than VideoToolbox (see
-            // [`VideoEncoder`]).
-            encoder: VideoEncoder::X264,
-            // On, as captured with it: the copy is what is kept once the video
-            // is uploaded, for a longer wait.
+            // VideoToolbox: the same picture about a third faster than x264
+            // at 1440p, for a larger file (see [`VideoEncoder`]).
+            encoder: VideoEncoder::Hardware,
+            // On, as captured from the DAW on 2026-12-31: the copy is what is
+            // kept once the video is uploaded, for a longer wait.
             archive: true,
         }
     }

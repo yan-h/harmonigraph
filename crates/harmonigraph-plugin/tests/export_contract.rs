@@ -48,7 +48,7 @@ fn render(take: &Path, out: &Path, extra: &[&str]) -> std::process::Output {
         .arg(take)
         .arg("--out")
         .arg(out)
-        // x264 stated rather than left to the fresh Encoder: the subject here is
+        // x264 stated, since the fresh Encoder is Hardware: the subject here is
         // the frame count, and this one runs wherever ffmpeg does.
         .args(["--size", "320x180", "--fps", "20", "--encoder", "x264"])
         .args(extra)
